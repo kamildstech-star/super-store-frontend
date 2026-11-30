@@ -4,6 +4,7 @@ import nuxtUi from '@nuxt/ui/vue-plugin';
 import { render as registerRender } from 'virtual:pos-render';
 import { remixIcons } from './vendor/remixicon/icons.mjs';
 import { usePosNotifications } from './notifications.js';
+import { arrowKeys, directionalTarget, focusableControls, keepsNativeArrows } from './keyboard-navigation.mjs';
 import './toast.css';
 
 const posApiBaseUrl = __POS_API_BASE_URL__;
@@ -101,7 +102,7 @@ const storeFormValues=form=>({
 });
 const stockAlertInterval=60000;
 const emptyManagement=()=>({categories:[],units:[],suppliers:[]});
-const emptyReportFilters=()=>({period:'today',from:'',to:'',cashier:''});
+const emptyReportFilters=()=>({period:'today',from:'',to:''});
 const reportInteger=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
 const emptyPage=()=>({page:1,last_page:1,total:0,from:null,to:null});
 
@@ -454,13 +455,12 @@ const PosRegister = Vue.defineComponent({
      const path=resource==='reports'?'/api/pos/reports/sales':['orders','inventory','purchases'].includes(resource)?'/api/pos/'+resource:'/api/pos/management/'+resource;
      const params=new URLSearchParams({page:String(page),per_page:String(this.listSize),q:this.listQuery.trim()});
      if(resource==='reports'){
-       const {period,from,to,cashier}=this.reportApplied;
+       const {period,from,to}=this.reportApplied;
        params.set('period',this.reportPinned?'custom':period);
        if(this.reportPinned||period==='custom'){
          params.set('from',this.reportPinned?.from??from);params.set('to',this.reportPinned?.to??to);
        }
        params.set('kind',this.reportKind);
-       if(cashier)params.set('cashier_id',cashier);
      }
      if(resource==='purchases'&&this.purchaseSupplier)params.set('supplier_id',this.purchaseSupplier);
      if(resource==='products'&&this.productSupplier)params.set('supplier_id',this.productSupplier);
@@ -488,7 +488,6 @@ const PosRegister = Vue.defineComponent({
        this.reportForm.from=this.report.range.from;
        this.reportForm.to=this.report.range.to;
      }
-     this.reportForm.cashier='';
    },
    applyReport(){
      this.reportPinned=null;this.reportApplied={...this.reportForm};
@@ -1376,11 +1375,11 @@ const PosRegister = Vue.defineComponent({
      if(this.profile&&!event.target.closest?.('[data-header-popover="profile"]'))this.profile=false;
    },
    registerTargets(area){
-     return [...document.querySelectorAll('[data-register-keys="'+area+'"] [data-key-target]:not(:disabled)')]
-       .filter(target=>target.getClientRects().length);
+     return focusableControls(document.querySelector('[data-register-keys="'+area+'"]'),'[data-key-target]');
    },
    focusRegisterArea(area,choose=null){
-     this.mobile=['cart','keypad'].includes(area)?'order':'catalog';
+     if(['order-head','cart','order-tools','keypad','checkout'].includes(area))this.mobile='order';
+     else if(['search','categories','products'].includes(area))this.mobile='catalog';
      this.$nextTick(()=>{
        const targets=this.registerTargets(area);
        (choose?.(targets)??targets[0])?.focus();
@@ -1388,16 +1387,17 @@ const PosRegister = Vue.defineComponent({
    },
    focusRegisterCart(){
      if(this.lines.length)this.focusRegisterArea('cart',items=>items.find(item=>item.getAttribute('aria-pressed')==='true'));
-   },
-   focusRegisterKeypad(){
-     if(this.activeLine)this.focusRegisterArea('keypad',items=>items.find(item=>item.textContent.trim()===this.mode));
+     else this.focusRegisterArea('order-tools');
    },
    focusRegisterProducts(){
-     const area=document.querySelector('[data-register-keys="products"]')?'products':'search';
+     const area=document.querySelector('[data-register-keys="products"]')?'products':'categories';
      this.focusRegisterArea(area);
    },
    focusRegisterCategories(){
      this.focusRegisterArea('categories',items=>items.find(item=>item.getAttribute('aria-pressed')==='true'));
+   },
+   focusRegisterFrom(area,target,key){
+     this.focusRegisterArea(area,items=>directionalTarget(target,items,key)??items[0]);
    },
    navigateRegister(event){
      const key=event.key;
@@ -1405,31 +1405,34 @@ const PosRegister = Vue.defineComponent({
      const area=target?.closest('[data-register-keys]')?.dataset.registerKeys;
      if(!area){
        if(event.target!==document.body && event.target?.id!=='sale-order-title')return;
-       const initial=this.registerTargets('search')[0]??this.registerTargets('cart')[0];
+       const initial=this.registerTargets('search')[0]??this.registerTargets('cart')[0]??this.registerTargets('order-tools')[0];
        if(initial){event.preventDefault();initial.focus();}
        return;
      }
-     if(area==='search'){
-       // Do not take over the caret or selections while a cashier is typing.
-       if(target.id==='search'&&(key==='ArrowLeft'||key==='ArrowRight')&&(target.value||event.shiftKey))return;
-       if(key==='ArrowUp'){event.preventDefault();this.focusTopBar();return;}
-       event.preventDefault();
-       if(key==='ArrowDown')this.focusRegisterCategories();
-       if(key==='ArrowLeft'){
-         if(target.id==='search')this.focusRegisterCart();
-         else this.registerTargets('search')[0]?.focus();
-       }
-       if(key==='ArrowRight'&&target.id==='search')this.registerTargets('search').at(-1)?.focus();
-       return;
-     }
+     // Keep search text selection and the caret while typing or scanning.
+     if(area==='search'&&target.id==='search'&&(key==='ArrowLeft'||key==='ArrowRight')&&(target.value||event.shiftKey))return;
      event.preventDefault();
      const items=this.registerTargets(area);
+     if(area==='search'){
+       if(key==='ArrowUp'){this.focusTopBar();return;}
+       if(key==='ArrowDown'){this.focusRegisterCategories();return;}
+       const next=items[items.indexOf(target)+(key==='ArrowLeft'?-1:1)];
+       if(next)next.focus();
+       else if(key==='ArrowLeft')this.focusRegisterCart();
+       return;
+     }
      if(area==='categories'){
        if(key==='ArrowUp'){this.focusRegisterArea('search');return;}
        if(key==='ArrowDown'){this.focusRegisterProducts();return;}
        const next=items[items.indexOf(target)+(key==='ArrowLeft'?-1:1)];
        if(next)next.focus();
        else if(key==='ArrowLeft')this.focusRegisterCart();
+       return;
+     }
+     if(area==='order-head'){
+       if(key==='ArrowDown')this.focusRegisterCart();
+       else if(key==='ArrowUp')this.focusTopBar();
+       else if(key==='ArrowRight')this.focusRegisterArea('search');
        return;
      }
      if(area==='cart'){
@@ -1443,27 +1446,65 @@ const PosRegister = Vue.defineComponent({
        if(key==='ArrowLeft'){row.querySelector('.cart-remove')?.focus();return;}
        const next=items[items.indexOf(line)+(key==='ArrowUp'?-1:1)];
        if(next)next.focus();
-       else if(key==='ArrowDown')this.focusRegisterKeypad();
-       else this.focusRegisterArea('search');
+       else if(key==='ArrowDown')this.focusRegisterArea('order-tools');
+       else if(this.registerTargets('order-head').length)this.focusRegisterArea('order-head');
+       else this.focusTopBar();
        return;
      }
-     const rect=target.getBoundingClientRect();
-     const x=rect.left+rect.width/2;
-     const y=rect.top+rect.height/2;
-     const vertical=key==='ArrowUp'||key==='ArrowDown';
-     const sign=key==='ArrowUp'||key==='ArrowLeft'?-1:1;
-     const candidates=items.filter(item=>item!==target).map(item=>{
-       const bounds=item.getBoundingClientRect();
-       const dx=bounds.left+bounds.width/2-x;
-       const dy=bounds.top+bounds.height/2-y;
-       return {item,primary:sign*(vertical?dy:dx),cross:Math.abs(vertical?dx:dy)};
-     }).filter(({primary,cross})=>primary>2&&(vertical||cross<4))
-       .sort((a,b)=>Math.abs(a.primary-b.primary)<4?a.cross-b.cross:a.primary-b.primary);
-     if(candidates.length){candidates[0].item.focus();return;}
-     if(area==='products'&&key==='ArrowLeft')this.focusRegisterCart();
-     if(area==='products'&&key==='ArrowUp')this.focusRegisterCategories();
-     if(area==='keypad'&&key==='ArrowRight')this.focusRegisterProducts();
-     if(area==='keypad'&&key==='ArrowUp')this.focusRegisterCart();
+     const next=directionalTarget(target,items,key,{alignedOnly:area!=='products'||key==='ArrowLeft'||key==='ArrowRight'});
+     if(next){next.focus();return;}
+     if(area==='products'){
+       if(key==='ArrowLeft')this.focusRegisterCart();
+       else if(key==='ArrowUp')this.focusRegisterCategories();
+       else if(key==='ArrowDown'&&this.registerTargets('mobile').length)this.focusRegisterArea('mobile',items=>items[0]);
+       return;
+     }
+     if(area==='order-tools'){
+       if(key==='ArrowUp'){
+         if(this.lines.length)this.focusRegisterArea('cart',items=>items.at(-1));
+         else this.focusTopBar();
+       }else if(key==='ArrowDown'){
+         if(this.registerTargets('keypad').length)this.focusRegisterFrom('keypad',target,key);
+         else if(this.registerTargets('checkout').length)this.focusRegisterFrom('checkout',target,key);
+         else this.focusRegisterArea('mobile',items=>items.at(-1));
+       }else if(key==='ArrowRight')this.focusRegisterProducts();
+       return;
+     }
+     if(area==='keypad'){
+       if(key==='ArrowUp')this.focusRegisterFrom('order-tools',target,key);
+       else if(key==='ArrowDown')this.focusRegisterFrom('checkout',target,key);
+       else if(key==='ArrowRight')this.focusRegisterProducts();
+       return;
+     }
+     if(area==='checkout'){
+       if(key==='ArrowUp')this.focusRegisterFrom(this.registerTargets('keypad').length?'keypad':'order-tools',target,key);
+       else if(key==='ArrowDown')this.focusRegisterArea('mobile',items=>items.at(-1));
+       else if(key==='ArrowRight')this.focusRegisterProducts();
+       return;
+     }
+     if(area==='mobile'&&key==='ArrowUp'){
+       if(this.mobile==='catalog'){
+         if(this.registerTargets('products').length)this.focusRegisterArea('products',items=>items.at(-1));
+         else this.focusRegisterCategories();
+       }
+       else if(this.registerTargets('checkout').length)this.focusRegisterArea('checkout',items=>items.at(-1));
+       else this.focusRegisterArea('order-tools');
+     }
+   },
+   navigateControls(event,scope,{toHeader=false,fromBody=false}={}){
+     if(!scope)return;
+     const target=event.target;
+     if(keepsNativeArrows(target,event.key))return;
+     const items=focusableControls(scope);
+     if(fromBody&&target===document.body){
+       if(items.length){event.preventDefault();items[0].focus();}
+       return;
+     }
+     if(!items.includes(target)&&!(scope.contains(target)&&target.matches?.('[tabindex="-1"]')))return;
+     const horizontal=['ArrowLeft','ArrowRight'].includes(event.key);
+     const next=directionalTarget(target,items,event.key,{alignedOnly:horizontal});
+     if(next){event.preventDefault();next.focus();}
+     else if(toHeader&&event.key==='ArrowUp'){event.preventDefault();this.focusTopBar();}
    },
    removeFromCart(id){
      const index=this.lines.findIndex(line=>line.id===id);
@@ -1504,24 +1545,36 @@ const PosRegister = Vue.defineComponent({
          ?document.getElementById(popupId)?.querySelector('button:not(:disabled)'):null;
        if(first)first.focus();
        else if(this.page==='register'&&!this.viewedOrder)this.focusRegisterArea('search');
-       else document.querySelector('main .mg-page-head button:not(:disabled), main .saved-order-info button')?.focus();
+       else focusableControls(document.querySelector('main'))[0]?.focus();
      }
      return true;
    },
    keyboard(e){
-     if(e.key==='Escape'&&(this.menu||this.profile)){
+     if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.target?.isContentEditable)return;
+     const modal=[...document.querySelectorAll('dialog:modal')].at(-1);
+     if(e.key==='Escape'&&!modal&&(this.menu||this.profile)){
        const trigger=document.querySelector('[data-header-popover="'+(this.menu?'menu':'profile')+'"] > button');
        this.menu=false;this.profile=false;
        trigger?.focus();
        e.preventDefault();
        return;
      }
-     if(!this.user||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||this.dialogName||this.actionDialog||this.receiptOrder||this.returnOrderId||this.pendingSubmission||e.target?.isContentEditable)return;
-     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-       if(this.navigateTopBar(e))return;
-       if(this.page==='register'&&!this.viewedOrder&&(e.target?.id==='search'||!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)))this.navigateRegister(e);
+     if(arrowKeys.has(e.key)){
+       if(e.shiftKey)return;
+       if(modal){this.navigateControls(e,modal);return;}
+       if(this.user&&!this.pendingSubmission&&this.navigateTopBar(e))return;
+       const banner=e.target?.closest?.('.submission-banner');
+       if(banner){this.navigateControls(e,banner);return;}
+       if(this.pendingSubmission){
+         this.navigateControls(e,document.querySelector('.submission-banner'),{fromBody:true});return;
+       }
+       if(this.user&&this.page==='register'&&!this.viewedOrder){
+         this.navigateRegister(e);return;
+       }
+       this.navigateControls(e,document.querySelector('main'),{toHeader:Boolean(this.user),fromBody:true});
        return;
      }
+     if(!this.user||modal||this.dialogName||this.actionDialog||this.receiptOrder||this.returnOrderId||this.pendingSubmission)return;
      if(this.page!=='register'||this.viewedOrder||e.target?.closest?.('.topbar'))return;
      if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName))return;
      if(e.key==='/'){e.preventDefault();this.focusRegisterArea('search');}

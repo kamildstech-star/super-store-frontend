@@ -355,3 +355,6 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .supplier-payment-badge[data-payment-status="partial"]{background:#fff0d9;color:#684008}
 .supplier-payment-badge[data-payment-status="unpaid"]{background:#fbe4ec;color:#8d2540}
 .supplier-payment-badge[data-payment-status="paid"]{background:#e1f2e7;color:#255739}
+
+/* Keep keyboard focus visible on the full set of native controls. */
+:where(select,a[href],[tabindex]):focus-visible{outline:2px solid var(--plum);outline-offset:2px}

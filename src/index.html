@@ -199,20 +199,13 @@
       <label class="mg-field">From date<input type="date" v-model="reportForm.from" required></label>
       <label class="mg-field">To date<input type="date" v-model="reportForm.to" :min="reportForm.from||undefined" required></label>
     </template>
-    <label class="mg-field">Cashier
-      <select aria-label="Cashier" v-model="reportForm.cashier">
-        <option value="">All cashiers</option>
-        <option v-if="reportForm.cashier && !report?.cashiers.some(c=>String(c.id)===reportForm.cashier)" :value="reportForm.cashier">Cashier #{{reportForm.cashier}} (no activity in range)</option>
-        <option v-for="cashier in report?.cashiers??[]" :key="cashier.id" :value="String(cashier.id)">{{cashier.name}}</option>
-      </select>
-    </label>
     <button type="submit" class="primary" :disabled="listBusy">Apply filters</button>
   </form>
   <p v-if="orderDetailBusy && !actionDialog" role="status">Loading order…</p>
   <p v-if="listBusy" class="report-caption" role="status">Loading sales report…</p>
   <p v-else-if="listError" class="report-caption">Report unavailable. Use Refresh to try again.</p>
   <template v-else-if="report">
-    <p class="report-caption" role="status">Showing {{report.range.from}}{{report.range.from!==report.range.to?' to '+report.range.to:''}} (PKT){{reportApplied.cashier?' · Cashier filter active':''}}</p>
+    <p class="report-caption" role="status">Showing {{report.range.from}}{{report.range.from!==report.range.to?' to '+report.range.to:''}} (PKT)</p>
     <dl class="report-metrics" aria-label="Sales summary">
       <div><dt>Gross sales</dt><dd>{{reportMoney(report.summary.gross_minor)}}</dd></div>
       <div><dt>Discounts</dt><dd>{{reportMoney(report.summary.discount_minor)}}</dd></div>
@@ -488,9 +481,9 @@
 
 <main v-if="user && page==='register'" :inert="Boolean(pendingSubmission)" class="workspace" :class="{ 'show-order': mobile==='order' || viewedOrder, 'view-saved-order': viewedOrder }">
   <section class="order-panel" :aria-label="viewedOrder ? 'Saved order items' : 'Current order'">
-    <div class="order-head flex items-center justify-between">
+    <div class="order-head flex items-center justify-between" data-register-keys="order-head">
       <div><span class="eyebrow">{{viewedOrder ? 'SAVED ORDER' : editingOrder ? 'EDITING SAVED ORDER' : 'CURRENT ORDER'}}</span><h1 id="sale-order-title" tabindex="-1">{{saleOrderRef?'Order '+saleOrderRef:'New order'}}</h1></div>
-      <button v-if="!viewedOrder && !editingOrder" class="icon-button trash" aria-label="Clear order" title="Clear order" :disabled="!lines.length" @click="openDialog('clear')"><pos-icon name="trash"></pos-icon></button>
+      <button v-if="!viewedOrder && !editingOrder" class="icon-button trash" data-key-target aria-label="Clear order" title="Clear order" :disabled="!lines.length" @click="openDialog('clear')"><pos-icon name="trash"></pos-icon></button>
     </div>
     <div class="order-lines" aria-label="Cart items" data-register-keys="cart">
       <div v-for="line in displayedLines" :key="line.id" class="cart-row" :class="{ selected:!viewedOrder && line.id===selected }">
@@ -514,9 +507,9 @@
         <strong class="total-value">{{ money(displayedTotal) }}</strong>
       </div>
       <template v-if="!viewedOrder">
-      <div class="order-tools grid grid-cols-2">
-        <button @click="openCustomer"><pos-icon name="user"></pos-icon> {{ customer || 'Customer' }}</button>
-        <button @click="openDialog('note')"><pos-icon name="note"></pos-icon> {{ note ? 'Edit note' : 'Order note' }}</button>
+      <div class="order-tools grid grid-cols-2" data-register-keys="order-tools">
+        <button type="button" data-key-target @click="openCustomer"><pos-icon name="user"></pos-icon> {{ customer || 'Customer' }}</button>
+        <button type="button" data-key-target @click="openDialog('note')"><pos-icon name="note"></pos-icon> {{ note ? 'Edit note' : 'Order note' }}</button>
       </div>
       <div class="numpad grid grid-cols-4" aria-label="Order keypad" data-register-keys="keypad">
         <button v-for="key in keys" :key="key" data-key-target :class="{ 'mode-key':modes.includes(key), 'active-mode':mode===key, 'backspace':key==='Delete' }"
@@ -526,13 +519,13 @@
           <pos-icon v-if="key==='Delete' || key==='−'" :name="key==='Delete'?'backspace':'remove'"></pos-icon><template v-else>{{key}}</template>
         </button>
       </div>
-      <div v-if="editingOrder" class="order-edit-actions">
-        <button type="button" class="secondary" @click="requestEditExit()">Cancel edit</button>
-        <button type="button" class="pay-button" :disabled="!lines.length" @click="openDialog('update')">Save changes</button>
+      <div v-if="editingOrder" class="order-edit-actions" data-register-keys="checkout">
+        <button type="button" data-key-target class="secondary" @click="requestEditExit()">Cancel edit</button>
+        <button type="button" data-key-target class="pay-button" :disabled="!lines.length" @click="openDialog('update')">Save changes</button>
       </div>
-      <div v-else class="order-edit-actions register-checkout">
-        <button type="button" class="secondary" :disabled="!lines.length" @click="openDialog('park')"><pos-icon name="archive"></pos-icon> Park order</button>
-        <button type="button" class="pay-button" :disabled="!lines.length" @click="openDialog('payment')"><pos-icon name="cash"></pos-icon> Payment</button>
+      <div v-else class="order-edit-actions register-checkout" data-register-keys="checkout">
+        <button type="button" data-key-target class="secondary" :disabled="!lines.length" @click="openDialog('park')"><pos-icon name="archive"></pos-icon> Park order</button>
+        <button type="button" data-key-target class="pay-button" :disabled="!lines.length" @click="openDialog('payment')"><pos-icon name="cash"></pos-icon> Payment</button>
       </div>
       </template>
     </div>
@@ -561,7 +554,7 @@
   <section v-else class="catalog" aria-label="Product catalog">
     <div class="catalog-tools">
       <div class="search-row flex items-center" data-register-keys="search">
-        <label for="search" class="search-box flex items-center"><pos-icon name="search"></pos-icon><input id="search" data-key-target type="search" placeholder="Name, code or barcode…" aria-label="Search products" v-model="query" @keydown.enter.prevent="addMatch"><kbd v-if="!query">/</kbd><button v-else type="button" class="clear-search" aria-label="Clear search" @click="clearSearch()"><pos-icon name="close"></pos-icon></button></label>
+        <label for="search" class="search-box flex items-center"><pos-icon name="search"></pos-icon><input id="search" data-key-target type="search" placeholder="Name, code or barcode…" aria-label="Search products" v-model="query" @keydown.enter.prevent="addMatch"><kbd v-if="!query">/</kbd><button v-else type="button" data-key-target class="clear-search" aria-label="Clear search" @click="clearSearch()"><pos-icon name="close"></pos-icon></button></label>
         <button type="button" class="secondary scan-focus" data-key-target @click="openScanner" :disabled="catalogState!=='ready'" title="Scan an exact product barcode"><pos-icon name="barcode"></pos-icon> Scan barcode</button>
       </div>
       <div class="category-row" role="group" aria-label="Product categories" data-register-keys="categories">
@@ -573,7 +566,7 @@
     <div class="catalog-content">
       <div class="catalog-heading flex items-center justify-between"><h2>{{ categoryName }}</h2><span v-if="catalogState==='ready'">{{ filtered.length }} {{ filtered.length===1 ? 'product' : 'products' }}</span></div>
       <div v-if="catalogState==='loading'" class="no-results" role="status"><strong>Loading catalog…</strong><span>Fetching products from the POS backend.</span></div>
-      <div v-else-if="catalogState==='error'" class="no-results"><strong role="alert">Could not load the product catalog</strong><span>Check that the Laravel API is running and reachable.</span><button @click="loadCatalog">Retry</button></div>
+      <div v-else-if="catalogState==='error'" class="no-results" data-register-keys="products"><strong role="alert">Could not load the product catalog</strong><span>Check that the Laravel API is running and reachable.</span><button data-key-target @click="loadCatalog">Retry</button></div>
       <div v-else-if="filtered.length" class="product-grid" data-register-keys="products">
         <button v-for="p in filtered" :key="p.id" class="product" data-key-target :aria-label="'Add '+p.name" @click="add(p)">
           <div class="product-art" :style="{ '--tone':p.tone }">
@@ -585,17 +578,17 @@
           <div class="product-meta"><strong>{{ p.name }}</strong><small v-if="p.stock!==null" class="product-stock" :class="{'product-out-of-stock':p.stock===0}">{{p.stock===0?'Out of stock':quantity(p.stock)+' '+p.unit+' in stock'}}</small><span>{{ money(p.price) }} <small>/ {{ p.unit }}<template v-if="p.code"> · {{p.code}}</template></small></span></div>
         </button>
       </div>
-      <div v-else class="no-results">
+      <div v-else class="no-results" data-register-keys="products">
         <pos-icon name="search"></pos-icon><strong>No products found</strong><span>Try another name, product code or category.</span>
-        <button @click="category='all'; clearSearch()">Show all products</button>
+        <button data-key-target @click="category='all'; clearSearch()">Show all products</button>
       </div>
     </div>
   </section>
 </main>
 
-<nav v-if="user && page==='register' && !viewedOrder" :inert="Boolean(pendingSubmission)" class="mobile-nav" aria-label="Mobile register views">
-  <button :class="{active:mobile==='catalog'}" @click="mobile='catalog'"><pos-icon name="grid"></pos-icon> Products</button>
-  <button :class="{active:mobile==='order'}" @click="mobile='order'"><pos-icon name="basket"></pos-icon> Order · {{ money(total) }}</button>
+<nav v-if="user && page==='register' && !viewedOrder" :inert="Boolean(pendingSubmission)" class="mobile-nav" aria-label="Mobile register views" data-register-keys="mobile">
+  <button data-key-target :class="{active:mobile==='catalog'}" @click="mobile='catalog'"><pos-icon name="grid"></pos-icon> Products</button>
+  <button data-key-target :class="{active:mobile==='order'}" @click="mobile='order'"><pos-icon name="basket"></pos-icon> Order · {{ money(total) }}</button>
 </nav>
 
 <dialog id="action-dialog" class="pos-modal" :class="{ 'pos-modal-wide':['order','form','stock','stock-history','purchase-form','purchase-detail','supplier-ledger'].includes(actionDialog) }" aria-labelledby="action-title" @cancel.prevent="closeActionDialog()">
@@ -1012,11 +1005,11 @@
       <div class="dialog-buttons"><button @click="closeDialog">Cancel</button><button class="primary" @click="startNew(); closeDialog()">New order</button></div>
     </template>
     <template v-if="dialogName==='note'">
-      <label for="note">Note for this demo order</label><textarea id="note" v-model="draftNote" maxlength="160" rows="3" placeholder="e.g. Pack items separately"></textarea>
+      <label for="note">Note for this order</label><textarea id="note" autofocus v-model="draftNote" maxlength="160" rows="3" placeholder="e.g. Pack items separately"></textarea>
       <div class="dialog-buttons"><button @click="closeDialog">Cancel</button><button class="primary" @click="note=draftNote.trim();closeDialog()">Save note</button></div>
     </template>
     <template v-if="dialogName==='help'">
-      <dl class="shortcuts"><dt>/</dt><dd>Focus product search</dd><dt>Enter</dt><dd>Add an exact code match or activate the focused button</dd><dt>Arrow keys</dt><dd>Up from Search reaches the top bar. Left and Right move across its icons; Down returns to Search. Move between search, categories and products. From the left edge of products, press Left for the cart. Down from the last cart line opens keypad focus.</dd><dt>0–9, .</dt><dd>Use selected keypad mode</dd><dt>Backspace</dt><dd>Delete keypad digit or remove line</dd><dt>Delete</dt><dd>Remove selected line</dd></dl>
+      <dl class="shortcuts"><dt>/</dt><dd>Focus product search</dd><dt>Enter</dt><dd>Add an exact code match or activate the focused button</dd><dt>Arrow keys</dt><dd>Up from Search reaches the top bar. Left and Right move across its icons; Down returns to Search. Move between search, categories and products. From the left edge of products, press Left for the cart. Down from the last cart line reaches Customer and Order Note, then the keypad and checkout. In other screens and popups, arrows move between controls. Use Tab to leave dropdowns, date/number fields and text areas; their arrows still edit the value.</dd><dt>0–9, .</dt><dd>Use selected keypad mode</dd><dt>Backspace</dt><dd>Delete keypad digit or remove line</dd><dt>Delete</dt><dd>Remove selected line</dd></dl>
     </template>
   </div>
 </dialog>

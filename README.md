@@ -30,7 +30,9 @@ Management and Orders tables load one server page at a time. Search filters the 
 - In the product Add/Edit popup, focus **Barcode** and scan with a keyboard-mode scanner. It fills the barcode only and the scanner's Enter does not submit the form. Other product details are entered manually.
 - On the register, press Down to move from search to categories and then products; Up returns. Left from the first product column enters the cart when it has items; Down from its last row reaches the keypad, and Right returns toward products. Left on a cart line focuses its trash button. Enter or Space activates the focused button. Left and Right still move the caret in a nonempty search field.
 - The register checks available stock before adding items or increasing quantity. A blocked attempt leaves the cart unchanged and shows an alert. Final checkout checks stock again on the server, since another cashier may have sold it.
-- Up from the register search enters the top bar. Left/Right moves across icons, Enter activates one and Down returns to the page.
+- Up from register search or from the top controls of a management screen enters the top bar. Left/Right moves across icons, Enter activates one, and Down enters the page.
+- In the register, Left from the first category or the left edge of the product grid enters the cart (or Customer if the cart is empty). Down from the last cart line reaches Customer and Order note, then the keypad and checkout. Left/Right moves between the two order tools.
+- On other pages and in dialogs, arrows move focus between available controls; Enter activates buttons. Use Tab/Shift+Tab to leave native selects, text areas, date/number fields and searchable dropdowns. They keep their own arrow behavior. Left/Right still moves the caret in text fields.
 - An unsaved cart survives refresh in the same tab and sign-in session. This does not auto-save edits to a previously saved order. Use **Park order** to save a server draft without reserving or deducting stock, then reopen it from Orders. Signing out clears the working cart.
 - On phones, swipe the page icons in the top bar horizontally if some are off screen.
 - **Cash checkout:** Enter the cash received in PKR or choose **Exact amount**. The register displays change, and Laravel rejects a short payment. Cash is the only payment option for new sales. Older receipts retain their original payment method.
@@ -40,7 +42,7 @@ Management and Orders tables load one server page at a time. Search filters the 
 
 ## Daily Sales Report
 
-Open **Reports** in the top bar. Choose Today, Yesterday or a custom date range (Pakistan time), optionally select a cashier, and apply the filters. Summary and payment totals cover all matching finalized orders even when the details are paginated. Drafts are excluded. Use the order or receipt icon to review or print a sale. Historical non-cash payment methods remain visible. The summary also shows cash refunds and net sales after refunds. Switch to **Refunds** for a paginated list and printable receipt. A refund belongs to its posting date and posting cashier. Net sales are not drawer cash or profit.
+Open **Reports** in the top bar. Choose Today, Yesterday or a custom date range (Pakistan time), then apply the date filter. Operator names remain in the transaction history for reference. Summary and payment totals cover all matching finalized orders even when the details are paginated. Drafts are excluded. Use the order or receipt icon to review or print a sale. Historical non-cash payment methods remain visible. The summary also shows cash refunds and net sales after refunds. Switch to **Refunds** for a paginated list and printable receipt. A refund belongs to its posting date and posting cashier. Net sales are not drawer cash or profit.
 
 
 ## Returns and cash drawer
