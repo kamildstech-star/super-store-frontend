@@ -642,7 +642,7 @@
   <section v-else class="catalog" aria-label="Product catalog">
     <div class="catalog-tools">
       <div class="search-row flex items-center" data-register-keys="search">
-        <label for="search" class="search-box flex items-center"><pos-icon name="search"></pos-icon><input id="search" data-key-target type="search" placeholder="Name, code or barcode…" aria-label="Search products" v-model="query" @keydown.enter.prevent="addMatch"><kbd v-if="!query">/</kbd><button v-else type="button" data-key-target class="clear-search" aria-label="Clear search" @click="clearSearch()"><pos-icon name="close"></pos-icon></button></label>
+        <label for="search" class="search-box flex items-center"><pos-icon name="search"></pos-icon><input id="search" data-key-target type="search" placeholder="Product name or code…" aria-label="Search products" v-model="query" @keydown.enter.prevent="addMatch"><kbd v-if="!query">/</kbd><button v-else type="button" data-key-target class="clear-search" aria-label="Clear search" @click="clearSearch()"><pos-icon name="close"></pos-icon></button></label>
         <button type="button" class="secondary scan-focus" data-key-target @click="openScanner" :disabled="catalogState!=='ready'" title="Scan an exact product barcode"><pos-icon name="barcode"></pos-icon> Scan barcode</button>
       </div>
       <div class="category-row" role="group" aria-label="Product categories" data-register-keys="categories">

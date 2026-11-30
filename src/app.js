@@ -5,6 +5,7 @@ import { render as registerRender } from 'virtual:pos-render';
 import { remixIcons } from './vendor/remixicon/icons.mjs';
 import { usePosNotifications } from './notifications.js';
 import { arrowKeys, directionalTarget, focusableControls, keepsNativeArrows } from './keyboard-navigation.mjs';
+import { matchingRegisterProducts } from './register-product-search.mjs';
 import './toast.css';
 
 const posApiBaseUrl = __POS_API_BASE_URL__;
@@ -265,7 +266,7 @@ const PosRegister = Vue.defineComponent({
    manage(){return this.manager[this.page];},
    productOptionsReady(){return this.page!=='products'||this.optionsState==='ready';},
    initials(){return this.user?.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()||'U';},
-   filtered(){const q=this.query.trim().toLowerCase();return this.catalog.filter(p=>(this.category==='all'||p.category===this.category)&&(!q||[p.name,p.id,p.unit,p.code,p.barcode].some(s=>s.toLowerCase().includes(q))));},
+   filtered(){return matchingRegisterProducts(this.catalog,this.query,this.category);},
    activeLine(){return this.lines.find(l=>l.id===this.selected);},
    total(){return this.lines.reduce((sum,l)=>sum+this.lineTotal(l),0);},
    displayedLines(){
@@ -1534,10 +1535,9 @@ const PosRegister = Vue.defineComponent({
    addMatch(){
      const query=this.query.trim().toLowerCase();
      if(!query||this.catalogState!=='ready')return;
-     const exact=this.catalog.filter(p=>[p.id,p.code,p.barcode].some(v=>v&&v.toLowerCase()===query));
-     const matches=exact;
+     const matches=matchingRegisterProducts(this.catalog,query,this.category,true);
      if(matches.length!==1){
-       this.notify('info',matches.length||this.filtered.length?'Pick a product from the list, or use Scan barcode.':'No matching products.','Product search','product-search');
+       this.notify('info',matches.length||this.filtered.length?'Pick a product from the list.':'No matching products.','Product search','product-search');
        document.querySelector('#search')?.select();
        return;
      }
