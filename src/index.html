@@ -26,16 +26,16 @@
     </form>
   </section>
 </main>
-<header v-if="user" :inert="Boolean(pendingSubmission)" class="topbar" data-register-keys="topbar">
+<header v-if="user" class="topbar" data-register-keys="topbar">
   <strong class="top-store-name" :title="storeProfile.name">{{storeProfile.name}}</strong>
   <nav class="top-pages" aria-label="POS pages">
     <button v-for="item in pages" :key="item.id" data-key-target class="pos-nav-button" type="button"
       :title="item.label" :aria-label="item.label" :aria-current="page===item.id?'page':undefined"
-      :disabled="managementBusy" @click="goPage(item.id)">
+      :disabled="managementBusy || pageBlockedByOrder(item.id)" @click="goPage(item.id)">
       <pos-icon :name="item.icon || item.id"></pos-icon>
     </button>
   </nav>
-  <div class="top-actions">
+  <div v-if="!pendingSubmission" class="top-actions">
     <button v-if="page==='register' && !viewedOrder && !editingOrder" data-key-target class="new-order" @click="newOrder" aria-label="New order" title="New order"><pos-icon name="add"></pos-icon></button>
     <div v-if="page==='register' && !viewedOrder && !editingOrder" class="menu-wrap" data-header-popover="menu">
       <button data-key-target class="icon-button" type="button" aria-label="Register menu" title="Register menu" aria-controls="register-dropdown" :aria-expanded="menu" @click="menu=!menu; profile=false"><pos-icon name="menu"></pos-icon></button>
@@ -64,8 +64,9 @@
   </div>
 </header>
 <section v-if="user && pendingSubmission" class="submission-banner" aria-label="Pending order submission">
-  <p role="status">Previous save not confirmed. Resolve it before changing the cart.</p>
-  <button type="button" class="secondary" @click="openDialog('recover')">Resolve previous save</button>
+  <p role="status">Previous save not confirmed. You can review Orders, but retry the original before changing the cart.</p>
+  <button type="button" class="secondary" :disabled="orderSaving" @click="openDialog('recover')">Resolve previous save</button>
+  <button v-if="page!=='orders'" type="button" class="secondary" :disabled="orderSaving" @click="inspectPendingOrders">View orders</button>
 </section>
 <section v-if="user && cashPending" class="submission-banner" aria-label="Pending cash action">
   <p role="status">{{cashNotice || 'Confirm the original cash action before making another cash entry.'}}</p>
@@ -202,7 +203,7 @@
 
 <main v-if="user && page==='orders'" class="management-page orders-page">
   <div class="mg-page-head">
-    <div><span class="eyebrow">POINT OF SALE</span><h1>Orders</h1></div>
+    <div><span class="eyebrow">POINT OF SALE</span><h1 tabindex="-1">Orders</h1></div>
     <button class="secondary" type="button" @click="loadListing()" :disabled="listBusy"><pos-icon name="refresh"></pos-icon> Refresh</button>
   </div>
   <p v-if="orderDetailBusy && !actionDialog" role="status">Loading order…</p>
@@ -221,9 +222,9 @@
               :aria-label="'View order '+orderRef(order)" :title="'View order '+orderRef(order)"><pos-icon name="view"></pos-icon></button>
             <button v-if="order.finalized_at" type="button" class="secondary action-icon" @click.stop="showOrder(order.id,false,false,true)"
               :aria-label="'Receipt for order '+orderRef(order)" title="Receipt"><pos-icon name="orders"></pos-icon></button>
-            <button v-if="order.finalized_at && order.payment_method==='cash'" type="button" class="secondary action-icon" @click.stop="openReturn(order)"
+            <button v-if="!pendingSubmission && order.finalized_at && order.payment_method==='cash'" type="button" class="secondary action-icon" @click.stop="openReturn(order)"
               :aria-label="'Returns for order '+orderRef(order)" title="Returns"><pos-icon name="back"></pos-icon></button>
-            <button v-if="!order.finalized_at" type="button" class="secondary action-icon" @click.stop="showOrder(order.id,false,true)"
+            <button v-if="!pendingSubmission && !order.finalized_at" type="button" class="secondary action-icon" @click.stop="showOrder(order.id,false,true)"
               :aria-label="'Edit order '+orderRef(order)" :title="'Edit order '+orderRef(order)"><pos-icon name="edit"></pos-icon></button>
           </td>
         </tr>
@@ -1043,8 +1044,8 @@
       <footer class="pos-modal-footer">
         <button type="button" class="secondary" data-start-focus @click="closeActionDialog()">Close</button>
         <button v-if="previewError" type="button" class="secondary" @click="showOrder(previewOrderId,true)"><pos-icon name="refresh"></pos-icon> Retry</button>
-        <button v-if="previewedOrder?.finalized_at && previewedOrder.payment_method==='cash'" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
-        <button v-if="previewedOrder" type="button" class="primary" @click="openSavedOrder(previewedOrder)"><pos-icon name="register"></pos-icon> Open in sale screen</button>
+        <button v-if="!pendingSubmission && previewedOrder?.finalized_at && previewedOrder.payment_method==='cash'" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
+        <button v-if="previewedOrder && !pendingSubmission" type="button" class="primary" @click="openSavedOrder(previewedOrder)"><pos-icon name="register"></pos-icon> Open in sale screen</button>
       </footer>
     </template>
   </div>
@@ -1065,10 +1066,11 @@
     <template v-if="dialogName==='recover' && pendingSubmission">
       <p>The server may have saved this order. Retry the same submission to confirm its outcome without adding a second sale.</p>
       <div class="payment-preview"><span>{{pendingSubmission.finalize ? 'Finalize · '+paymentMethods[pendingSubmission.body.payment_method] : 'Save draft'}}</span><strong>{{money(pendingSubmission.total)}}</strong></div>
-      <p v-if="pendingSubmission.body.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}}</p>
+      <p v-if="pendingSubmission.body.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}} · Expected change: {{money(pendingSubmission.body.cash_received_minor - pendingSubmission.total)}}</p>
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
       <div class="dialog-buttons">
         <button type="button" @click="closeDialog" :disabled="orderSaving">Close</button>
+        <button type="button" class="secondary" @click="inspectPendingOrders" :disabled="orderSaving">View orders</button>
         <button type="button" class="primary" @click="submitPendingOrder" :disabled="orderSaving">{{orderSaving?'Checking…':'Retry original submission'}}</button>
       </div>
     </template>

@@ -157,6 +157,7 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
 
 const pages = [{id:'register',label:'Register'}, {id:'orders',label:'Orders'}, {id:'inventory',label:'Inventory',icon:'archive'}, {id:'purchases',label:'Purchases',icon:'basket'},
   {id:'reports',label:'Reports',icon:'grid'}, {id:'drawer',label:'Cash drawer',icon:'cash'}, ...Object.entries(manager).map(([id,item])=>({id,label:item.title,icon:item.icon})), {id:'settings',label:'Settings',icon:'settings'}];
+const pendingReadPages=new Set(['register','orders','reports']);
 const maxCashMinor=9000000000000000;
 const cashStorageKey='super-store.pos.cash.v1:';
 const parseCash=value=>{
@@ -400,9 +401,18 @@ const PosRegister = Vue.defineComponent({
      if(!this.user)this.notify('warning','Sign in again to continue.','Session ended');
      return true;
    },
+   pageBlockedByOrder(page){return Boolean(this.pendingSubmission)&&(this.orderSaving||!pendingReadPages.has(page));},
+   async inspectPendingOrders(){
+     if(!this.pendingSubmission||this.orderSaving)return;
+     const closed=this.waitForOrderDialogClose();
+     this.closeDialog();
+     await closed;
+     await this.goPage('orders');
+     this.$nextTick(()=>document.querySelector('.orders-page h1')?.focus());
+   },
    async goPage(page,stockAlerts=false){
-     if(this.managementBusy||this.pendingSubmission)return;
-     if(this.editingOrder){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
+     if(this.managementBusy||this.pageBlockedByOrder(page))return;
+     if(this.editingOrder&&!this.pendingSubmission){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
      if(page!=='settings'&&!this.backupBusy&&this.backupForm)this.backupForm.password='';
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
@@ -700,6 +710,7 @@ const PosRegister = Vue.defineComponent({
      return this.startCashAction({kind,path,body});
    },
    async openReturn(order){
+     if(this.pendingSubmission)return;
      const orderId=order.id;
      this.closeActionDialog(true);
      const sequence=++this.returnRequest;
@@ -1160,7 +1171,7 @@ const PosRegister = Vue.defineComponent({
      this.managementError='';this.previewError='';
    },
    openSavedOrder(order){
-     if(!order)return;
+     if(!order||this.pendingSubmission)return;
      this.closeActionDialog(true);
      this.viewedOrder=order;
      this.page='register';
@@ -1168,6 +1179,8 @@ const PosRegister = Vue.defineComponent({
      this.$nextTick(()=>document.getElementById('sale-order-title')?.focus());
    },
    async showOrder(id,preview=false,edit=false,receipt=false){
+     if(this.pendingSubmission&&edit)return;
+     if(this.pendingSubmission&&!receipt)preview=true;
      if(preview){
        this.previewedOrder=null;this.previewOrderId=id;this.previewError='';
        this.openActionDialog('order');
@@ -1276,7 +1289,9 @@ const PosRegister = Vue.defineComponent({
          }else this.orderSaveError=err.message;
        }else{
          this.dialogName='recover';
-         this.orderSaveError='Save not confirmed. Retry the original submission before starting or changing a sale.';
+         const detail=err.status?'Server response: HTTP '+err.status+'.':'No usable response from the POS server.';
+         attempt.failure=detail;
+         this.orderSaveError=detail+' Retry the original submission after checking the backend. Do not enter the sale again.';
        }
        if(this.workingCart)this.persistCart(this.workingCart);
      }finally{this.orderSaving=false;}
@@ -1544,7 +1559,7 @@ const PosRegister = Vue.defineComponent({
      else if(this.mode==='% Disc'){l.discount=Math.min(100,n);}
      else {l.price=Math.round(Math.min(999999,n)*100);}
    },
-   openDialog(name){this.orderSaveError='';if(['payment','update'].includes(name)){this.cashReceived='';void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
+   openDialog(name){this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
    closeDialog(){if(this.orderSaving)return;document.getElementById('dialog')?.close();},
    closeOutsideHeader(event){
      if(this.menu&&!event.target.closest?.('[data-header-popover="menu"]'))this.menu=false;
@@ -1720,6 +1735,7 @@ const PosRegister = Vue.defineComponent({
        const first=trigger.getAttribute('aria-expanded')==='true'&&popupId
          ?document.getElementById(popupId)?.querySelector('button:not(:disabled)'):null;
        if(first)first.focus();
+       else if(this.pendingSubmission&&this.page==='register')document.querySelector('.submission-banner button')?.focus();
        else if(this.page==='register'&&!this.viewedOrder)this.focusRegisterArea('search');
        else focusableControls(document.querySelector('main'))[0]?.focus();
      }
@@ -1738,10 +1754,10 @@ const PosRegister = Vue.defineComponent({
      if(arrowKeys.has(e.key)){
        if(e.shiftKey)return;
        if(modal){this.navigateControls(e,modal);return;}
-       if(this.user&&!this.pendingSubmission&&this.navigateTopBar(e))return;
+       if(this.user&&this.navigateTopBar(e))return;
        const banner=e.target?.closest?.('.submission-banner');
        if(banner){this.navigateControls(e,banner);return;}
-       if(this.pendingSubmission){
+       if(this.pendingSubmission&&this.page==='register'){
          this.navigateControls(e,document.querySelector('.submission-banner'),{fromBody:true});return;
        }
        if(this.user&&this.page==='register'&&!this.viewedOrder){
