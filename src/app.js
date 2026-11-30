@@ -12,6 +12,9 @@ const allProducts = {id:'all', name:'All products', icon:'grid', color:'#87657f'
 const sampleOrder = [['MIN-01',2], ['CHP-05',1], ['APL-13',0.5]];
 const allowedShapes = new Set(['bottle','can','carton','bag','box','apple','banana','tomato','orange']);
 const safeColor = (value, fallback) => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+function storeLogoUrl(path) {
+ return typeof path==='string' && /^\/api\/pos\/settings\/logos\/[a-f0-9]{64}$/.test(path) ? posApiBaseUrl+path : null;
+}
 function productImageUrl(path) {
  return typeof path==='string' && /^\/api\/pos\/product-images\/\d+\/[A-Za-z0-9]{40}\.(?:jpe?g|png|webp)$/.test(path)
    ? posApiBaseUrl+path : null;
@@ -94,7 +97,7 @@ const decimalMinor=(value,places)=>{
  const amount=Number(match[1])*scale+Number((match[2]??'').padEnd(places,'0'));
  return Number.isSafeInteger(amount)?amount:null;
 };
-const defaultStore=()=>({name:'Super Store',address:null,phone:null,receipt_footer:null});
+const defaultStore=()=>({name:'Super Store',address:null,phone:null,receipt_footer:null,logo_url:null});
 const receiptWidth=value=>Number(value)===58?58:80;
 const defaultStoreSettings=()=>({...defaultStore(),receipt_width_mm:80});
 const storeFormValues=form=>({
@@ -178,7 +181,7 @@ const PosRegister = Vue.defineComponent({
  setup: usePosNotifications,
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
-   storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,
+   storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,settingsLogoFile:null,settingsLogoLocal:null,settingsLogoRemove:false,settingsLogoInput:0,
    backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,sqlBackupEnabled:null,sqlBackupBusy:false,sqlBackupRequest:0,sqlBackupRetrySeconds:0,sqlBackupRetryTimer:null,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
@@ -217,7 +220,9 @@ const PosRegister = Vue.defineComponent({
    countedMinor(){return parseCash(this.countedCash);},
    canFinalize(){return !this.cashPending&&this.paymentDrawer!==null&&(!this.paymentDrawer.tracking_enabled||Boolean(this.paymentDrawer.active))&&this.cashMinor!==null&&this.cashMinor>=this.total;},
    settingsValues(){return this.settingsForm?storeFormValues(this.settingsForm):null;},
-   settingsDirty(){return this.settingsValues&&Object.keys(this.settingsValues).some(key=>this.settingsValues[key]!==this.storeProfile[key]);},
+   settingsDirty(){return this.settingsValues&&(this.settingsLogoFile||this.settingsLogoRemove||
+     Object.keys(this.settingsValues).some(key=>this.settingsValues[key]!==this.storeProfile[key]));},
+   settingsLogoUrl(){return this.settingsLogoRemove?null:(this.settingsLogoLocal??storeLogoUrl(this.storeProfile.logo_url));},
    stockAlertSummary(){
      if(!this.stockAlerts)return this.stockAlertsError?'Stock alerts unavailable':'Stock alerts';
      const {alert_count:count,out_of_stock_count:empty}=this.stockAlerts;
@@ -285,6 +290,7 @@ const PosRegister = Vue.defineComponent({
  },
  beforeUnmount(){
    this.clearSqlBackupRetry();
+   this.resetSettingsLogo();
    clearTimeout(this.listTimer);clearTimeout(this.customerLookupTimer);
    window.removeEventListener('keydown',this.keyboard);
    document.removeEventListener('pointerdown',this.closeOutsideHeader);
@@ -382,7 +388,7 @@ const PosRegister = Vue.defineComponent({
      this.drawer=null;this.viewedShift=null;this.drawerHistory=null;this.drawerMovements=null;this.closeShift=null;this.returnQuote=null;this.returnRows=[];
      this.cartReady=false;this.cartScope=null;this.purchasePending=null;
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
-     this.settingsRequest++;this.storeProfile=defaultStoreSettings();this.settingsForm=null;
+     this.settingsRequest++;this.resetSettingsLogo();this.storeProfile=defaultStoreSettings();this.settingsForm=null;
      this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
      this.clearSqlBackupRetry();
      this.sqlBackupRequest++;this.sqlBackupEnabled=null;this.sqlBackupBusy=false;
@@ -453,7 +459,7 @@ const PosRegister = Vue.defineComponent({
        const data=await posRequest('/api/pos/settings');
        if(request!==this.settingsRequest)return;
        this.storeProfile=data;document.title=data.name+' · Point of Sale';
-       if(forEdit&&this.page==='settings')this.settingsForm={...data};
+       if(forEdit&&this.page==='settings'){this.resetSettingsLogo();this.settingsForm={...data};}
      }catch(err){
        if(request!==this.settingsRequest||await this.expireSession(err))return;
        if(forEdit){
@@ -540,13 +546,48 @@ const PosRegister = Vue.defineComponent({
        }
      }finally{if(this.user?.email===actor)this.backupBusy=false;}
    },
+   storeLogoUrl,
+   resetSettingsLogo(){
+     if(this.settingsLogoLocal)URL.revokeObjectURL(this.settingsLogoLocal);
+     this.settingsLogoLocal=null;this.settingsLogoFile=null;this.settingsLogoRemove=false;this.settingsLogoInput++;
+   },
+   selectSettingsLogo(event){
+     const file=event.target.files?.[0];
+     if(!file)return;
+     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size===0||file.size>1024*1024){
+       event.target.value='';
+       this.notify('error','Choose a PNG, JPG or WebP image up to 1 MB.','Logo not selected');
+       return;
+     }
+     if(this.settingsLogoLocal)URL.revokeObjectURL(this.settingsLogoLocal);
+     this.settingsLogoFile=file;
+     this.settingsLogoLocal=URL.createObjectURL(file);
+     this.settingsLogoRemove=false;
+   },
+   removeSettingsLogo(){
+     this.resetSettingsLogo();
+     this.settingsLogoRemove=Boolean(this.storeProfile.logo_url);
+   },
+   discardStoreSettings(){
+     this.resetSettingsLogo();
+     this.settingsForm={...this.storeProfile};
+   },
    async saveStoreSettings(){
      if(this.managementBusy||this.settingsBusy||this.settingsError||this.settingsConflict||!this.settingsDirty)return;
      this.managementBusy=true;
      try{
-       const data=await posRequest('/api/pos/settings',{method:'PUT',csrf:this.csrf,
-         body:{...this.settingsValues,revision:this.settingsForm.revision}});
-       this.storeProfile=data;this.settingsForm={...data};
+       const values={...this.settingsValues,revision:this.settingsForm.revision};
+       if(this.settingsLogoRemove)values.remove_logo=true;
+       let body=values,method='PUT';
+       if(this.settingsLogoFile){
+         body=new FormData();
+         for(const [key,value] of Object.entries(values))body.append(key,String(value??''));
+         body.append('logo',this.settingsLogoFile);
+         body.append('_method','PUT');
+         method='POST';
+       }
+       const data=await posRequest('/api/pos/settings',{method,csrf:this.csrf,body});
+       this.storeProfile=data;this.discardStoreSettings();
        this.notify('success','New receipts will use the saved details.','Store settings saved');
      }catch(err){
        if(await this.expireSession(err))return;
@@ -1307,7 +1348,16 @@ const PosRegister = Vue.defineComponent({
      this.$nextTick(()=>{const d=document.getElementById('receipt-dialog');if(d&&!d.open)d.showModal();});
    },
    closeReceipt(){document.getElementById('receipt-dialog')?.close();},
-   printReceipt(){if(this.receiptOrder&&document.getElementById('receipt-dialog')?.open)window.print();},
+   printReceipt(){
+     const dialog=document.getElementById('receipt-dialog');
+     if(!this.receiptOrder||!dialog?.open)return;
+     const logo=dialog.querySelector('.receipt-logo');
+     if(logo&&!logo.complete){
+       this.notify('info','Wait for the store logo to load, then print again.','Receipt still loading');
+       return;
+     }
+     window.print();
+   },
    receiptDate(date){return receiptTime.format(new Date(date));},
    receiptPrintDate(date){
      const stamp=new Date(date);

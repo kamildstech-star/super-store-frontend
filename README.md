@@ -101,3 +101,7 @@ In **Inventory**, positive stock with no verified cost is marked **Unknown**. Us
 ### Backup & Restore
 
 Open **Settings → Backup & Restore → Download database backup (.sql)** to download the configured POS database in one click from an opted-in localhost POS. Images are not included. The separate **Full recovery copy** action saves SQL and private product images to a protected backend folder, after a write-pause confirmation and password. Neither action can restore over the live database. See the [backend setup and restore guide](https://github.com/kamildstech-star/super-store-backend/blob/main/docs/backup-and-restore.md).
+
+### Store logo
+
+In **Settings → Store details**, choose an optional PNG, JPG or WebP (maximum 1 MB and 1600 × 1600 pixels). Preview it at 58 or 80 mm, then select **Save settings**. New sale and refund receipt headers fit it without cropping. **Remove logo** applies to new receipts; older receipts use their saved logo.
