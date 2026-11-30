@@ -85,6 +85,7 @@ const manager = {
 const purchaseStorageKey='super-store.pos.purchase.v1:';
 let purchaseLineId=0;
 const supplierPaymentForm=()=>({amount:'',source:'external',note:''});
+const posBusinessDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'});
 const purchaseLine=()=>({key:++purchaseLineId,productId:'',quantity:'',cost:''});
 const decimalMinor=(value,places)=>{
  const match=/^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
@@ -103,12 +104,17 @@ const storeFormValues=form=>({
 const stockAlertInterval=60000;
 const emptyManagement=()=>({categories:[],units:[],suppliers:[]});
 const emptyReportFilters=()=>({period:'today',from:'',to:''});
+const reportExportOptions=[
+ {id:'sales',label:'Sales CSV'},
+ {id:'refunds',label:'Refunds CSV'},
+ {id:'drawer-closings',label:'Drawer Closing CSV'},
+];
 const reportInteger=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
 const emptyPage=()=>({page:1,last_page:1,total:0,from:null,to:null});
 
-async function posRequest(path,{method='GET',body,csrf}={}) {
+async function posRequest(path,{method='GET',body,csrf,format='json'}={}) {
  const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),12000);
+ const timer=setTimeout(()=>controller.abort(),format==='csv'?60000:12000);
  try {
    const headers={Accept:'application/json'};
    const multipart=body instanceof FormData;
@@ -116,6 +122,11 @@ async function posRequest(path,{method='GET',body,csrf}={}) {
    if(csrf)headers['X-CSRF-TOKEN']=csrf;
    const response=await fetch(posApiBaseUrl+path,{method,headers,credentials:'include',
      body:body===undefined||multipart?body:JSON.stringify(body),signal:controller.signal});
+   if(response.ok&&format==='csv'){
+     if(!/^text\/csv(?:;|$)/i.test(response.headers.get('content-type')??''))
+       throw new Error('The POS backend did not return a CSV export.');
+     return await response.blob();
+   }
    if(response.status===204)return null;
    const data=await response.json().catch(()=>null);
    if(!response.ok){
@@ -157,13 +168,14 @@ const PosRegister = Vue.defineComponent({
    storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
+   reportExportOptions,reportExportRequest:0,reportExportBusy:null,
    paymentDrawer:null,paymentDrawerRequest:0,paymentDrawerError:'',
    cashNotice:'',cashPending:null,cashSubmitting:false,
    drawer:null,drawerHistory:null,drawerMovements:null,drawerMovementSession:null,viewedShift:null,drawerBusy:false,drawerRequest:0,
    openingCash:'',drawerMove:{kind:'in',amount:'',reason:''},closeShift:null,countedCash:'',
    returnOrderId:null,returnOrderReference:null,returnOrderBusinessDate:null,returnRows:[],returnHistory:null,returnReason:'',returnError:'',returnQuote:null,returnDrawer:null,returnBusy:false,returnRequest:0,
-   purchaseSupplier:'',productSupplier:'',purchaseOptions:[],purchaseOptionsState:'idle',purchaseOptionRequest:0,
-   supplierPayment:null,supplierLedgerId:null,supplierLedgerName:'',supplierLedgerSummary:null,paymentHistory:null,
+   purchaseSupplier:'',purchaseUntrackedOnly:false,productSupplier:'',purchaseOptions:[],purchaseOptionsState:'idle',purchaseOptionRequest:0,
+   supplierPayment:null,supplierReconciliation:null,supplierLedgerId:null,supplierLedgerName:'',supplierLedgerSummary:null,paymentHistory:null,
    paymentHistorySize:15,paymentHistoryBusy:false,paymentHistoryError:'',paymentHistoryRequest:0,
    purchaseForm:null,purchaseError:'',purchaseDetail:null,purchaseDetailId:null,purchaseDetailRequest:0,purchaseDetailBusy:false,purchasePending:null,
    customerChoice:null,customerCandidates:[],customerLookupRequest:0,customerLookupTimer:null,customerSearch:'',customerLookupBusy:false,
@@ -171,7 +183,7 @@ const PosRegister = Vue.defineComponent({
    stockAlerts:null,stockAlertsBusy:false,stockAlertsError:false,stockAlertsRequest:0,stockAlertsTimer:null,editExitStockAlerts:false,
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
-   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock'},
+   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    paymentMethods:{cash:'Cash',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptOrder:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
@@ -208,7 +220,10 @@ const PosRegister = Vue.defineComponent({
          preferred?'Preferred supplier':p.supplier_id?'Different preferred supplier':'No preferred supplier'].filter(Boolean).join(' · '),preferred};
      }).sort((a,b)=>Number(b.preferred)-Number(a.preferred));
    },
-   supplierRetryLabel(){return this.purchasePending?.kind==='payment'?'Retry original payment':'Retry original receipt';},
+   supplierRetryLabel(){
+     return ({payment:'Retry original payment',reconciliation:'Retry original reconciliation'})[this.purchasePending?.kind]??'Retry original receipt';
+   },
+   verifiedHistoricalPaid(){return this.supplierReconciliation?parseCash(this.supplierReconciliation.amount):null;},
    supplierPaymentLimit(){return this.actionDialog==='purchase-form'?this.purchaseTotal:BigInt(this.purchaseDetail?.balance_minor??0);},
    purchaseTotal(){
      return this.purchaseForm?.lines.reduce((sum,line)=>sum+this.purchaseLineTotal(line),0n)??0n;
@@ -218,7 +233,7 @@ const PosRegister = Vue.defineComponent({
      if(this.actionDialog==='supplier-ledger')return 'Supplier payments · '+this.supplierLedgerName;
      if(this.actionDialog==='purchase-form')return 'Receive stock';
      if(this.actionDialog==='purchase-detail')return 'Purchase receipt '+this.purchaseRef(this.purchaseDetailId);
-     if(this.actionDialog==='stock')return 'Update stock · '+this.inventoryItem?.name;
+     if(this.actionDialog==='stock')return (this.stockForm?.type==='valuation'?'Verify stock cost':'Update stock')+' · '+this.inventoryItem?.name;
      if(this.actionDialog==='stock-history')return 'Stock history · '+this.inventoryItem?.name;
      if(this.actionDialog==='order')return this.previewedOrder?'Order '+this.orderRef(this.previewedOrder):'Order details';
      if(this.actionDialog==='view')return this.managementView?.name ?? 'Record details';
@@ -437,8 +452,9 @@ const PosRegister = Vue.defineComponent({
      clearTimeout(this.listTimer);this.listRequest++;this.optionsRequest++;
      this.listRows=[];this.listMeta=emptyPage();this.listQuery='';this.listBusy=false;this.listError='';
      this.reportForm=emptyReportFilters();this.reportApplied=emptyReportFilters();this.report=null;this.reportKind='sales';this.reportPinned=null;
+     this.reportExportRequest++;this.reportExportBusy=null;
      this.managementData=emptyManagement();this.optionsState='idle';this.inventoryLow=false;this.inventoryStatus='';
-     this.purchaseSupplier='';this.productSupplier='';this.purchaseOptionRequest++;this.purchaseOptions=[];this.purchaseOptionsState='idle';
+     this.purchaseSupplier='';this.purchaseUntrackedOnly=false;this.productSupplier='';this.purchaseOptionRequest++;this.purchaseOptions=[];this.purchaseOptionsState='idle';
    },
    listingSearch(query){
      this.listQuery=query;this.listRequest++;
@@ -462,7 +478,10 @@ const PosRegister = Vue.defineComponent({
        }
        params.set('kind',this.reportKind);
      }
-     if(resource==='purchases'&&this.purchaseSupplier)params.set('supplier_id',this.purchaseSupplier);
+     if(resource==='purchases'){
+       if(this.purchaseSupplier)params.set('supplier_id',this.purchaseSupplier);
+       if(this.purchaseUntrackedOnly)params.set('untracked_only','1');
+     }
      if(resource==='products'&&this.productSupplier)params.set('supplier_id',this.productSupplier);
      if(resource==='inventory'){
        if(this.inventoryLow)params.set('low_stock','1');
@@ -492,6 +511,28 @@ const PosRegister = Vue.defineComponent({
    applyReport(){
      this.reportPinned=null;this.reportApplied={...this.reportForm};
      return this.loadListing(1);
+   },
+   async exportReport(kind){
+     if(this.page!=='reports'||!this.reportPinned||this.listBusy||this.listError||this.reportExportBusy||!reportExportOptions.some(option=>option.id===kind))return;
+     const sequence=++this.reportExportRequest;
+     const {from,to}=this.reportPinned;
+     const params=new URLSearchParams({period:'custom',from,to});
+     this.reportExportBusy=kind;
+     try{
+       const csv=await posRequest('/api/pos/reports/export/'+kind+'?'+params,{format:'csv'});
+       if(sequence!==this.reportExportRequest||this.page!=='reports')return;
+       const url=URL.createObjectURL(csv);
+       const link=document.createElement('a');
+       link.href=url;link.download='pos-'+kind+'-'+from+'-to-'+to+'.csv';
+       document.body.appendChild(link);
+       link.click();
+       link.remove();
+       setTimeout(()=>URL.revokeObjectURL(url),30000);
+     }catch(err){
+       if(sequence===this.reportExportRequest&&!(await this.expireSession(err)))this.notify('error',err.message,'Could not export report');
+     }finally{
+       if(sequence===this.reportExportRequest)this.reportExportBusy=null;
+     }
    },
    reportMoney(amount){
      const minor=BigInt(amount);
@@ -798,7 +839,7 @@ const PosRegister = Vue.defineComponent({
    },
    addPurchaseLine(){if(this.purchaseForm.lines.length<50)this.purchaseForm.lines.push(purchaseLine());},
    async showPurchase(id){
-     this.purchaseDetailId=id;this.purchaseDetail=null;this.purchaseError='';this.supplierPayment=null;this.paymentHistory=null;
+     this.purchaseDetailId=id;this.purchaseDetail=null;this.purchaseError='';this.supplierPayment=null;this.supplierReconciliation=null;this.paymentHistory=null;
      this.openActionDialog('purchase-detail');
      return Promise.all([this.loadPurchaseDetail(id),this.loadSupplierPaymentHistory(1)]);
    },
@@ -824,6 +865,36 @@ const PosRegister = Vue.defineComponent({
    paymentStatusLabel(status){return ({unpaid:'Unpaid',partial:'Partial',paid:'Paid',untracked:'Not tracked'})[status]??'Not tracked';},
    toggleSupplierPayment(){
      this.supplierPayment=this.supplierPayment?null:supplierPaymentForm();this.purchaseError='';
+   },
+   supplierHistorySource(entry){
+     if(entry.source==='historical')return 'Historical balance only';
+     return entry.source==='drawer'?'Cash drawer · '+this.recordRef(entry.cash_session_id):'Outside drawer';
+   },
+   toggleSupplierReconciliation(){
+     if(this.purchasePending||this.managementBusy||!this.purchaseDetail||this.purchaseDetail.payment_tracking)return;
+     this.purchaseError='';
+     if(this.supplierReconciliation){this.supplierReconciliation=null;return;}
+     this.supplierReconciliation={
+       amount:'',evidenceDate:'',evidenceReference:'',confirmed:false,
+       minimumDate:posBusinessDay.format(new Date(this.purchaseDetail.created_at)),
+       maximumDate:posBusinessDay.format(new Date()),
+     };
+     this.$nextTick(()=>document.getElementById('verified-supplier-paid')?.focus());
+   },
+   async saveSupplierReconciliation(){
+     const form=this.supplierReconciliation, receipt=this.purchaseDetail;
+     if(this.purchasePending||this.managementBusy||!receipt||receipt.payment_tracking||!form)return;
+     const amount=this.verifiedHistoricalPaid, evidence=form.evidenceReference.trim();
+     if(amount===null||amount>receipt.total_minor||!form.confirmed||!evidence||
+        !form.evidenceDate||form.evidenceDate<form.minimumDate||form.evidenceDate>form.maximumDate){
+       this.purchaseError='Enter a verified amount no greater than the receipt total, a valid evidence date and reference, then confirm the balance.';return;
+     }
+     try{
+       this.persistPurchaseAttempt({kind:'reconciliation',receiptId:receipt.id,body:{
+         request_id:crypto.randomUUID(),paid_minor:amount,evidence_reference:evidence,evidence_as_of:form.evidenceDate,confirmed:true,
+       }});
+     }catch(err){this.purchaseError=err.message;return;}
+     await this.submitPurchase();
    },
    supplierPaymentSourceChanged(){
      if(this.supplierPayment?.source==='drawer')void this.loadPaymentDrawer();
@@ -881,23 +952,27 @@ const PosRegister = Vue.defineComponent({
      if(!this.purchasePending||this.managementBusy)return;
      const pending=this.purchasePending,key=this.purchaseKey();
      const isPayment=pending.kind==='payment';
-     const path=isPayment?'/api/pos/purchases/'+pending.receiptId+'/payments':'/api/pos/purchases';
+     const isReconciliation=pending.kind==='reconciliation';
+     const changesReceipt=isPayment||isReconciliation;
+     const path=changesReceipt?'/api/pos/purchases/'+pending.receiptId+(isReconciliation?'/reconcile':'/payments'):'/api/pos/purchases';
      this.managementBusy=true;this.purchaseError='';
      try{
-       const result=await posRequest(path,{method:'POST',body:isPayment?pending.body:pending,csrf:this.csrf});
-       if(!result?.id||(isPayment?result.receipt_id!==pending.receiptId:!Array.isArray(result.lines)))
+       const result=await posRequest(path,{method:'POST',body:changesReceipt?pending.body:pending,csrf:this.csrf});
+       if(!result?.id||(changesReceipt?result.receipt_id!==pending.receiptId:!Array.isArray(result.lines))||
+          (isReconciliation&&result.source!=='historical'))
          throw new Error('The server did not confirm the expected supplier entry.');
        this.purchasePending=null;
        try{sessionStorage.removeItem(key);}catch{}
-       const receiptId=isPayment?result.receipt_id:result.id;
+       const receiptId=changesReceipt?result.receipt_id:result.id;
        if(this.actionDialog==='purchase-form')this.closeActionDialog(true);
-       this.supplierPayment=null;
-       this.notify('success',this.purchaseRef(receiptId)+(isPayment?' payment recorded.':' posted. Stock updated.'),isPayment?'Supplier payment recorded':'Purchase received');
-       if(!isPayment)void this.loadStockAlerts(true);
+       this.supplierPayment=null;this.supplierReconciliation=null;
+       this.notify('success',this.purchaseRef(receiptId)+(isReconciliation?' historical balance reconciled.':isPayment?' payment recorded.':' posted. Stock updated.'),
+         isReconciliation?'Supplier balance reconciled':isPayment?'Supplier payment recorded':'Purchase received');
+       if(!changesReceipt)void this.loadStockAlerts(true);
        if(['purchases','suppliers'].includes(this.page)){
          await this.loadListing(1);
          await this.showPurchase(receiptId);
-       }else if(this.actionDialog==='purchase-detail'||isPayment){
+       }else if(this.actionDialog==='purchase-detail'||changesReceipt){
          await this.showPurchase(receiptId);
        }else if(this.page==='register'){await this.loadCatalog();}
        else if(this.page==='inventory'){await this.loadListing();}
@@ -909,7 +984,7 @@ const PosRegister = Vue.defineComponent({
          if(this.actionDialog==='purchase-form'||this.actionDialog==='purchase-detail')this.purchaseError=err.message;
          else this.notify('error',err.message,'Supplier entry not posted');
        }else if(!(await this.expireSession(err))){
-         const message='Posting not confirmed. Retry this exact '+(isPayment?'payment':'receipt')+' before entering it again.';
+         const message='Posting not confirmed. Retry this exact '+(isReconciliation?'reconciliation':isPayment?'payment':'receipt')+' before entering it again.';
          if(this.actionDialog==='purchase-form'||this.actionDialog==='purchase-detail')this.purchaseError=message+' '+err.message;
          else this.notify('warning',message,'Supplier entry not confirmed');
        }
@@ -920,19 +995,24 @@ const PosRegister = Vue.defineComponent({
    },
    startStock(item,type='adjustment'){
      this.inventoryItem=item;this.stockError='';
-     this.stockForm={type,quantity:type==='threshold'?item.low_stock_milli/1000:'',reason:'',requestId:null};
+     this.stockForm={type,quantity:type==='threshold'?item.low_stock_milli/1000:'',reason:'',requestId:null,value:'',verified:false};
      this.openActionDialog('stock');
    },
    async saveStock(){
-     this.managementBusy=true;this.stockError='';
+     if(this.managementBusy||!this.stockForm)return;
      const form=this.stockForm, item=this.inventoryItem;
-     const threshold=form.type==='threshold';
+     const threshold=form.type==='threshold', valuation=form.type==='valuation';
+     const value=valuation?parseCash(form.value):null;
+     if(valuation&&(value===null||!form.verified))return;
+     this.managementBusy=true;this.stockError='';
      try{
        if(!threshold)form.requestId??=crypto.randomUUID();
-       const body=threshold?{quantity:form.quantity}:{request_id:form.requestId,type:form.type,quantity:form.quantity,reason:form.reason};
-       await posRequest('/api/pos/inventory/'+item.id+(threshold?'/threshold':'/movements'),{method:threshold?'PUT':'POST',body,csrf:this.csrf});
+       const body=threshold?{quantity:form.quantity}:valuation?{
+         request_id:form.requestId,expected_revision:item.cost_revision,total_minor:value,evidence:form.reason,verified:form.verified,
+       }:{request_id:form.requestId,type:form.type,quantity:form.quantity,reason:form.reason};
+       await posRequest('/api/pos/inventory/'+item.id+(threshold?'/threshold':valuation?'/cost-baseline':'/movements'),{method:threshold?'PUT':'POST',body,csrf:this.csrf});
        this.closeActionDialog(true);
-       this.notify('success',threshold?'Low-stock threshold saved.':'Stock movement recorded for '+item.name+'.','Inventory updated');
+       this.notify('success',threshold?'Low-stock threshold saved.':valuation?'Current stock value verified. Stock quantity did not change.':'Stock movement recorded for '+item.name+'.','Inventory updated');
        await this.refreshInventory();
      }catch(err){if(!(await this.expireSession(err)))this.stockError=err.message;}
      finally{this.managementBusy=false;}
@@ -976,7 +1056,7 @@ const PosRegister = Vue.defineComponent({
        clearTimeout(this.customerLookupTimer);this.customerLookupRequest++;
        this.customerCandidates=[];this.customerChoice=null;this.customerCreateForm=null;this.customerCreateError='';
      }
-     this.paymentHistoryRequest++;this.paymentHistoryBusy=false;this.paymentHistory=null;this.supplierLedgerSummary=null;this.supplierPayment=null;
+     this.paymentHistoryRequest++;this.paymentHistoryBusy=false;this.paymentHistory=null;this.supplierLedgerSummary=null;this.supplierPayment=null;this.supplierReconciliation=null;
      this.purchaseDetailRequest++;this.purchaseDetailBusy=false;this.purchaseDetail=null;this.purchaseForm=null;this.purchaseError='';
      this.resetProductImage();
      this.actionDialog='';this.managementForm=null;this.managementDelete=null;

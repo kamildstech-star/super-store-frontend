@@ -72,7 +72,7 @@
   <button type="button" class="secondary" :disabled="cashSubmitting" @click="retryCashAction">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
 </section>
 <section v-if="user && purchasePending" class="submission-banner" aria-label="Pending supplier entry">
-  <p role="status">Posting not confirmed. Retry the original entry. If cash already changed hands, do not pay again.</p>
+  <p role="status">{{purchasePending.kind==='reconciliation'?'Reconciliation not confirmed. Retry the original entry; do not record it as a new payment.':'Posting not confirmed. Retry the original entry. If cash already changed hands, do not pay again.'}}</p>
   <button type="button" class="secondary" :disabled="managementBusy" @click="submitPurchase">{{managementBusy?'Checking…':supplierRetryLabel}}</button>
 </section>
 <p v-if="user && page==='register' && !pendingSubmission && !viewedOrder && !editingOrder && cartStorageError" class="cart-recovery" role="status">This browser could not save the working cart. Park it to keep a server copy.</p>
@@ -201,6 +201,15 @@
     </template>
     <button type="submit" class="primary" :disabled="listBusy">Apply filters</button>
   </form>
+  <section class="report-export-panel" aria-label="Download reports" :aria-busy="Boolean(reportExportBusy)">
+    <div class="report-export-tools">
+      <button v-for="option in reportExportOptions" :key="option.id" type="button" class="secondary"
+        :disabled="!reportPinned || listBusy || Boolean(listError)" :aria-disabled="Boolean(reportExportBusy)" @click="exportReport(option.id)">
+        {{reportExportBusy===option.id?'Preparing '+option.label+'…':option.label}}
+      </button>
+    </div>
+    <p class="report-caption">Downloads include all rows in the applied dates<span v-if="reportPinned"> ({{reportPinned.from}}{{reportPinned.from!==reportPinned.to?' to '+reportPinned.to:''}} PKT)</span>. Drawer Closing includes whole shifts by their closing date.</p>
+  </section>
   <p v-if="orderDetailBusy && !actionDialog" role="status">Loading order…</p>
   <p v-if="listBusy" class="report-caption" role="status">Loading sales report…</p>
   <p v-else-if="listError" class="report-caption">Report unavailable. Use Refresh to try again.</p>
@@ -214,6 +223,16 @@
       <div><dt>Refunds</dt><dd>{{report.summary.refunds_minor == null ? 'Not tracked' : reportMoney(report.summary.refunds_minor)}}</dd></div>
       <div><dt>Net sales after refunds</dt><dd>{{report.summary.net_sales_minor == null ? 'Not available' : reportMoney(report.summary.net_sales_minor)}}</dd></div>
     </dl>
+    <section v-if="report.margin" class="report-methods" aria-labelledby="report-margin-heading">
+      <h2 id="report-margin-heading">Gross margin <span v-if="!report.margin.complete" class="stock-badge stock-low">Partial</span></h2>
+      <p class="report-caption" v-if="!report.margin.complete">This is not a store-wide margin for the period. {{report.margin.unresolved_events}} sale/refund transactions contain unknown costs. Net revenue excluded: {{reportMoney(report.margin.unresolved_net_revenue_minor)}}.</p>
+      <dl class="report-payments">
+        <div><dt>Net revenue with known costing</dt><dd>{{reportMoney(report.margin.costed_net_revenue_minor)}}</dd></div>
+        <div><dt>Net cost of goods sold</dt><dd>{{reportMoney(report.margin.net_cogs_minor)}}</dd></div>
+        <div><dt>{{report.margin.complete?'Gross margin':'Gross margin on known costs only'}}</dt><dd>{{reportMoney(report.margin.gross_margin_minor)}}<small v-if="report.margin.gross_margin_bps!=null"> · {{reportMoney(report.margin.gross_margin_bps).replace('Rs. ','')}}%</small></dd></div>
+      </dl>
+      <p class="report-caption">Uses stock cost at checkout. Resellable returns reverse the original cost; non-restocked refunds reduce revenue only. Operating expenses and damage adjustments are not included.</p>
+    </section>
     <section class="report-methods" aria-labelledby="report-methods-heading">
       <h2 id="report-methods-heading">Sale payments before refunds</h2>
       <dl v-if="report.payments.length" class="report-payments">
@@ -373,6 +392,7 @@
           <option value="">All suppliers</option><option v-for="supplier in managementData.suppliers" :key="supplier.id" :value="supplier.id">{{supplier.name}}</option>
         </select>
       </label>
+      <label><input type="checkbox" v-model="purchaseUntrackedOnly" @change="loadListing(1)"> Untracked only</label>
       <button class="secondary" type="button" @click="loadListing()" :disabled="listBusy"><pos-icon name="refresh"></pos-icon> Refresh</button>
     </div>
     <div class="mg-table-wrap"><table class="mg-table">
@@ -413,19 +433,21 @@
       </label>
     </div>
     <div class="mg-table-wrap"><table class="mg-table">
-      <thead><tr><th scope="col">Product</th><th scope="col">Code</th><th scope="col">On hand</th><th scope="col">Low-stock threshold</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Product</th><th scope="col">Code</th><th scope="col">On hand</th><th scope="col">Stock cost value</th><th scope="col">Low-stock threshold</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
       <tbody>
         <tr v-for="item in listBusy ? [] : listRows" :key="item.id">
           <td>{{item.name}}</td><td>{{item.internal_code}}</td><td>{{quantity(item.stock_milli/1000)}} {{item.unit.code}}</td>
+          <td><span v-if="item.stock_milli>0 && item.stock_value_minor==null" class="stock-badge stock-low">Unknown</span><span v-else>{{reportMoney(item.stock_value_minor??0)}}</span></td>
           <td>{{quantity(item.low_stock_milli/1000)}} {{item.unit.code}}</td>
           <td><span v-if="!item.is_active" class="stock-badge stock-archived">Archived</span><span class="stock-badge" :class="item.stock_milli<=item.low_stock_milli?'stock-low':'stock-good'">{{item.stock_milli===0?'Out of stock':item.stock_milli<=item.low_stock_milli?'Low stock':'In stock'}}</span></td>
           <td class="mg-row-tools">
             <button v-if="item.is_active || item.stock_milli>0" type="button" class="secondary action-icon" @click="startStock(item)" :aria-label="'Update stock for '+item.name" title="Update stock"><pos-icon name="edit"></pos-icon></button>
             <button v-if="item.is_active" type="button" class="secondary action-icon" @click="startStock(item,'threshold')" :aria-label="'Set low-stock threshold for '+item.name" title="Set low-stock threshold"><pos-icon name="units"></pos-icon></button>
+            <button v-if="item.stock_milli>0 && item.stock_value_minor==null" type="button" class="secondary action-icon" @click="startStock(item,'valuation')" :aria-label="'Verify stock cost for '+item.name" title="Verify stock cost"><pos-icon name="cash"></pos-icon></button>
             <button type="button" class="secondary action-icon" @click="showStockHistory(item)" :aria-label="'Stock history for '+item.name" title="Stock history"><pos-icon name="orders"></pos-icon></button>
           </td>
         </tr>
-        <tr v-if="listBusy || !listRows.length"><td colspan="6">{{listBusy?'Loading inventory…':listError?'Could not load inventory.':'No matching inventory records.'}}</td></tr>
+        <tr v-if="listBusy || !listRows.length"><td colspan="7">{{listBusy?'Loading inventory…':listError?'Could not load inventory.':'No matching inventory records.'}}</td></tr>
       </tbody>
     </table></div>
     <pos-table-pagination v-if="!listError" :meta="listMeta" :size="listSize" :busy="listBusy" @page="loadListing" @size="listingSize"></pos-table-pagination>
@@ -759,7 +781,33 @@
               <button v-else type="submit" class="primary" :disabled="managementBusy || Boolean(purchasePending)">Save payment</button>
             </div>
           </form>
-          <h3>Payment history</h3>
+          <form v-if="supplierReconciliation" class="supplier-payment-fields" @submit.prevent="saveSupplierReconciliation">
+            <h3>Reconcile historical balance</h3>
+            <p class="report-caption">Use the supplier statement or payment records for this receipt. Enter the total paid as of that date, including zero only if the records confirm nothing was paid. This one-time entry does not pay the supplier or change stock or drawer cash.</p>
+            <fieldset class="purchase-fields" :disabled="managementBusy || Boolean(purchasePending)">
+              <div class="mg-field-grid">
+                <label class="mg-field">Verified historical amount paid (PKR)
+                  <input id="verified-supplier-paid" v-model.trim="supplierReconciliation.amount" inputmode="decimal" maxlength="18" placeholder="e.g. 1500.00" required>
+                </label>
+                <label class="mg-field">Verified as of (PKT)
+                  <input type="date" v-model="supplierReconciliation.evidenceDate" :min="supplierReconciliation.minimumDate" :max="supplierReconciliation.maximumDate" required>
+                </label>
+                <label class="mg-field">Evidence reference
+                  <input v-model.trim="supplierReconciliation.evidenceReference" maxlength="160" placeholder="e.g. Supplier statement no. 42" required>
+                </label>
+              </div>
+              <p v-if="verifiedHistoricalPaid!==null && verifiedHistoricalPaid<=purchaseDetail.total_minor" class="report-caption" role="status">Balance after reconciliation: <strong>{{reportMoney(purchaseDetail.total_minor-verifiedHistoricalPaid)}}</strong></p>
+              <label class="mg-field">
+                <span><input type="checkbox" v-model="supplierReconciliation.confirmed" required> I checked the records for this receipt and confirm this is the complete amount already paid as of that date.</span>
+              </label>
+            </fieldset>
+            <div class="mg-actions">
+              <button type="button" class="secondary" @click="toggleSupplierReconciliation" :disabled="managementBusy || Boolean(purchasePending)">Cancel reconciliation</button>
+              <button v-if="purchasePending?.kind==='reconciliation'" type="button" class="primary" @click="submitPurchase" :disabled="managementBusy">{{supplierRetryLabel}}</button>
+              <button v-else type="submit" class="primary" :disabled="managementBusy || Boolean(purchasePending) || !supplierReconciliation.confirmed">Save reconciliation</button>
+            </div>
+          </form>
+          <h3>Payment and reconciliation history</h3>
         <p v-if="paymentHistoryError" class="mg-error" role="alert">{{paymentHistoryError}} <button type="button" class="order-ref-link" @click="loadSupplierPaymentHistory(1)">Retry</button></p>
         <p v-else-if="paymentHistoryBusy" class="report-caption" role="status">Loading payments…</p>
         <p v-else-if="!paymentHistory?.data.length" class="report-caption">No payments recorded.</p>
@@ -769,7 +817,7 @@
             <tbody><tr v-for="entry in paymentHistory.data" :key="entry.id">
               <td v-if="actionDialog==='supplier-ledger'"><button type="button" class="order-ref-link" @click="showPurchase(entry.receipt_id)">{{purchaseRef(entry.receipt_id)}}</button></td>
               <td>{{receiptDate(entry.posted_at)}}</td><td>{{reportMoney(entry.amount_minor)}}</td>
-              <td>{{entry.source==='drawer'?'Cash drawer · '+recordRef(entry.cash_session_id):'Outside drawer'}}</td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
+              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
             </tr></tbody>
           </table></div>
           <pos-table-pagination :meta="paymentHistory.meta" :size="paymentHistorySize" :busy="paymentHistoryBusy" @page="loadSupplierPaymentHistory" @size="changeSupplierPaymentPageSize"></pos-table-pagination>
@@ -780,6 +828,8 @@
         <button type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">Close</button>
         <button v-if="purchaseDetail?.balance_minor>0 && !supplierPayment" type="button" class="primary" @click="toggleSupplierPayment"
           :disabled="managementBusy || Boolean(purchasePending)">Record payment</button>
+        <button v-if="purchaseDetail && !purchaseDetail.payment_tracking && !supplierReconciliation" type="button" class="primary"
+          @click="toggleSupplierReconciliation" :disabled="purchaseDetailBusy || managementBusy || Boolean(purchasePending)">Reconcile historical balance</button>
       </footer>
     </template>
     <template v-else-if="actionDialog==='supplier-ledger'">
@@ -790,7 +840,7 @@
             <div><dt>Total paid</dt><dd>{{reportMoney(supplierLedgerSummary.paid_minor)}}</dd></div>
             <div><dt>Outstanding balance</dt><dd>{{reportMoney(supplierLedgerSummary.balance_minor)}}</dd></div>
           </dl>
-          <p v-if="supplierLedgerSummary.untracked_receipts" class="report-caption">{{supplierLedgerSummary.untracked_receipts}} older purchase receipt(s) have unknown payment balances and are excluded.</p>
+          <p v-if="supplierLedgerSummary.untracked_receipts" class="report-caption">{{supplierLedgerSummary.untracked_receipts}} older purchase receipt(s) have unknown payment balances and are excluded. Use <strong>Untracked only</strong> in Purchases to review them.</p>
         </template>
         <p v-if="paymentHistoryError" class="mg-error" role="alert">{{paymentHistoryError}} <button type="button" class="order-ref-link" @click="loadSupplierPaymentHistory(1)">Retry</button></p>
         <p v-else-if="paymentHistoryBusy" class="report-caption" role="status">Loading payments…</p>
@@ -801,7 +851,7 @@
             <tbody><tr v-for="entry in paymentHistory.data" :key="entry.id">
               <td v-if="actionDialog==='supplier-ledger'"><button type="button" class="order-ref-link" @click="showPurchase(entry.receipt_id)">{{purchaseRef(entry.receipt_id)}}</button></td>
               <td>{{receiptDate(entry.posted_at)}}</td><td>{{reportMoney(entry.amount_minor)}}</td>
-              <td>{{entry.source==='drawer'?'Cash drawer · '+recordRef(entry.cash_session_id):'Outside drawer'}}</td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
+              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
             </tr></tbody>
           </table></div>
           <pos-table-pagination :meta="paymentHistory.meta" :size="paymentHistorySize" :busy="paymentHistoryBusy" @page="loadSupplierPaymentHistory" @size="changeSupplierPaymentPageSize"></pos-table-pagination>
@@ -813,8 +863,20 @@
       <div class="pos-modal-body">
         <p v-if="stockError" class="mg-error" role="alert">{{stockError}}</p>
         <p>On hand: <strong>{{quantity(inventoryItem.stock_milli/1000)}} {{inventoryItem.unit.code}}</strong></p>
-        <p v-if="!inventoryItem.is_active">Archived products can only have stock removed. Reactivate this product to add stock.</p>
-        <div class="mg-field-grid stock-form">
+        <p v-if="stockForm.type!=='valuation' && !inventoryItem.is_active">Archived products can only have stock removed. Reactivate this product to add stock.</p>
+        <template v-if="stockForm.type==='valuation'">
+          <p class="pos-modal-description">Enter the verified total acquisition cost of all the stock shown above, not the selling price or per-unit cost. This only applies to future transactions and does not change stock or cash.</p>
+          <div class="mg-field-grid stock-form">
+            <label class="mg-field">Verified total cost (PKR)
+              <input type="text" inputmode="decimal" v-model="stockForm.value" maxlength="18" required data-start-focus>
+            </label>
+            <label class="mg-field">Cost records or evidence reference
+              <input type="text" v-model.trim="stockForm.reason" maxlength="240" required>
+            </label>
+          </div>
+          <label class="mg-field"><span><input type="checkbox" v-model="stockForm.verified" required> I verified the quantity and the total cost against my records.</span></label>
+        </template>
+        <div v-else class="mg-field-grid stock-form">
           <label v-if="stockForm.type!=='threshold'" class="mg-field">Movement
             <select v-model="stockForm.type"><option v-for="type in stockFormTypes(inventoryItem)" :key="type" :value="type">{{stockTypes[type]}}</option></select>
           </label>
@@ -828,20 +890,20 @@
         </div>
       </div>
       <footer class="pos-modal-footer"><button type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">Cancel</button>
-        <button type="submit" class="primary" :disabled="managementBusy">{{managementBusy?'Saving…':'Save'}}</button></footer>
+        <button type="submit" class="primary" :disabled="managementBusy || (stockForm.type==='valuation' && !stockForm.verified)">{{managementBusy?'Saving…':stockForm.type==='valuation'?'Record verified cost':'Save'}}</button></footer>
     </form>
     <template v-else-if="actionDialog==='stock-history'">
       <div class="pos-modal-body">
         <p v-if="stockError" class="mg-error" role="alert">{{stockError}}</p>
         <div class="mg-table-wrap"><table class="mg-table stock-history">
-          <thead><tr><th scope="col">Date</th><th scope="col">Movement</th><th scope="col">Change</th><th scope="col">Balance</th><th scope="col">Recorded by</th><th scope="col">Reference</th></tr></thead>
+          <thead><tr><th scope="col">Date</th><th scope="col">Movement</th><th scope="col">Change</th><th scope="col">Balance</th><th scope="col">Cost value after</th><th scope="col">Recorded by</th><th scope="col">Reference</th></tr></thead>
           <tbody>
             <tr v-for="item in stockHistoryBusy ? [] : stockHistory" :key="item.id">
               <td>{{receiptDate(item.created_at)}}</td><td>{{stockTypes[item.type]}}</td>
               <td>{{item.delta_milli>0?'+':''}}{{quantity(item.delta_milli/1000)}}</td><td>{{quantity(item.balance_milli/1000)}}</td>
-              <td>{{item.actor}}</td><td>{{item.reason}}<template v-if="item.supplier_name"> · {{item.supplier_name}}</template><template v-if="item.purchase_receipt_id"> · <button type="button" class="order-ref-link" @click="closeActionDialog(); showPurchase(item.purchase_receipt_id)">{{purchaseRef(item.purchase_receipt_id)}}</button></template><template v-if="item.order_id"> · {{item.order?.reference ?? recordRef(item.order_id)}}<template v-if="item.order?.business_date"> ({{item.order.business_date}})</template></template></td>
+              <td>{{item.stock_value_after_minor==null?'Unknown':reportMoney(item.stock_value_after_minor)}}</td><td>{{item.actor}}</td><td>{{item.reason}}<template v-if="item.supplier_name"> · {{item.supplier_name}}</template><template v-if="item.purchase_receipt_id"> · <button type="button" class="order-ref-link" @click="closeActionDialog(); showPurchase(item.purchase_receipt_id)">{{purchaseRef(item.purchase_receipt_id)}}</button></template><template v-if="item.order_id"> · {{item.order?.reference ?? recordRef(item.order_id)}}<template v-if="item.order?.business_date"> ({{item.order.business_date}})</template></template></td>
             </tr>
-            <tr v-if="stockHistoryBusy || !stockHistory.length"><td colspan="6">{{stockHistoryBusy?'Loading history…':'No stock movements.'}}</td></tr>
+            <tr v-if="stockHistoryBusy || !stockHistory.length"><td colspan="7">{{stockHistoryBusy?'Loading history…':'No stock movements.'}}</td></tr>
           </tbody>
         </table></div>
         <pos-table-pagination :meta="stockHistoryMeta" :busy="stockHistoryBusy" :size="listSize" @page="loadStockHistory" @size="stockHistorySize"></pos-table-pagination>

@@ -44,6 +44,8 @@ Management and Orders tables load one server page at a time. Search filters the 
 
 Open **Reports** in the top bar. Choose Today, Yesterday or a custom date range (Pakistan time), then apply the date filter. Operator names remain in the transaction history for reference. Summary and payment totals cover all matching finalized orders even when the details are paginated. Drafts are excluded. Use the order or receipt icon to review or print a sale. Historical non-cash payment methods remain visible. The summary also shows cash refunds and net sales after refunds. Switch to **Refunds** for a paginated list and printable receipt. A refund belongs to its posting date and posting cashier. Net sales are not drawer cash or profit.
 
+Use **Sales CSV**, **Refunds CSV** or **Drawer Closing CSV** to download every matching row in the applied date range (not just the current page). Sales use their finalized date and refunds use their posting date. Drawer Closing lists each entire closed shift by closing date, even for shifts that span midnight. Cash out includes supplier payments actually made from the drawer. CSV amounts are PKR; timestamps use Pakistan time.
+
 
 ## Returns and cash drawer
 
@@ -87,3 +89,11 @@ The top-bar bell shows the number of active products at or below their inventory
 In **Purchases → Receive stock**, use **Add payment (optional)** for an amount already paid at receiving. Open a purchase receipt to see its total, paid and outstanding amounts, status, and payment history. **Record payment** adds a later installment. Choose **From cash drawer** only when the money came out of the current open shift; the app records the cash-out automatically. Choose **Outside cash drawer** otherwise. Do not also add a manual cash-out for the same payment.
 
 In **Suppliers**, use the cash icon for the supplier's tracked balance and payment history. Older receipts show **Not tracked**, not zero due. They are excluded from these totals and need separate reconciliation. If posting is not confirmed, retry the original entry from the same browser tab and check physical handoff before paying again.
+
+#### Reconcile an older purchase
+
+In **Purchases**, select **Untracked only** and open the receipt. Choose **Reconcile historical balance**. Compare the receipt to the supplier statement and payment records, then enter the verified total already paid, the as-of date (Pakistan time), and an evidence reference. Enter zero only when those records show no payment; leave disputed or undocumented receipts untracked. Review the calculated balance before confirming. This is a one-time, audited entry and does not pay the supplier, update stock, or change any drawer shift. Later installments use **Record payment**. If confirmation is lost, retry the original reconciliation from the same tab rather than entering it again as a payment.
+
+### Gross margin
+
+In **Inventory**, positive stock with no verified cost is marked **Unknown**. Use its **Verify stock cost** action only with a verified total acquisition cost for the quantity shown, and enter your evidence reference. This changes future costing only, not quantities, cash or old sales. For new stock use **Purchase Receiving** with actual costs. **Reports → Gross margin** shows costed revenue, COGS and margin over the selected Pakistan date range. **Partial** means it excludes transactions or lines whose costs are unknown; it is not total store margin. This feature requires the matching backend migration.
