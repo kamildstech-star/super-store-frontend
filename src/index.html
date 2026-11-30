@@ -151,18 +151,29 @@
   <section class="settings-card backup-settings" aria-labelledby="backup-heading">
     <div class="backup-heading">
       <span class="pos-modal-badge"><pos-icon name="archive"></pos-icon></span>
-      <div><h2 id="backup-heading">Backup &amp; Restore</h2><p class="report-caption">Save the database and private product images together.</p></div>
+      <div><h2 id="backup-heading">Backup &amp; Restore</h2><p class="report-caption">Download the connected POS database or save a full recovery copy.</p></div>
+    </div>
+    <div class="backup-download">
+      <p class="report-caption">Downloads one .sql file to this device. Product image files are not included. Keep the file private.</p>
+      <p v-if="backupCheckFailed" class="report-caption">Could not check backup availability.
+        <button type="button" class="secondary" @click="checkBackup">Retry</button>
+      </p>
+      <p v-else-if="sqlBackupEnabled===null" class="report-caption" role="status">Checking backup availability…</p>
+      <template v-else>
+        <button class="primary" type="button" :disabled="!sqlBackupEnabled || sqlBackupBusy || backupBusy"
+          :aria-busy="sqlBackupBusy" @click="downloadSqlBackup"><pos-icon name="export"></pos-icon>
+          {{sqlBackupBusy?'Preparing SQL backup…':'Download database backup (.sql)'}}
+        </button>
+        <p v-if="!sqlBackupEnabled" class="report-caption">SQL download requires one-time setup and a localhost connection. See the setup guide below.</p>
+      </template>
     </div>
     <div class="backup-options">
       <section aria-labelledby="local-backup-heading">
-        <h3 id="local-backup-heading">Create a local backup</h3>
+        <h3 id="local-backup-heading">Full recovery copy</h3>
         <p class="report-caption">Files are saved to your configured private backup folder on the POS computer, not downloaded to the browser.</p>
-        <p v-if="backupCheckFailed" class="report-caption">Could not check the backup setup.
-          <button type="button" class="secondary" @click="checkBackup">Retry</button>
-        </p>
-        <p v-else-if="backupEnabled===null" class="report-caption" role="status">Checking backup availability…</p>
+        <p v-if="backupCheckFailed || backupEnabled===null" class="report-caption">Full backup availability is not yet confirmed.</p>
         <p v-else-if="!backupEnabled" class="report-caption">Enable local backup in the backend first, then open POS on localhost.</p>
-        <button v-else-if="!backupForm" class="primary" type="button" @click="openBackupForm"><pos-icon name="archive"></pos-icon> Create backup</button>
+        <button v-else-if="!backupForm" class="primary" type="button" @click="openBackupForm" :disabled="sqlBackupBusy"><pos-icon name="archive"></pos-icon> Create backup</button>
         <form v-else class="backup-form" @submit.prevent="createLocalBackup">
           <label class="mg-field" for="backup-password">Current POS password
             <input id="backup-password" type="password" autocomplete="current-password" maxlength="72" v-model="backupForm.password" :disabled="backupBusy" required>
@@ -173,7 +184,7 @@
           <p v-if="backupError" class="mg-error" role="alert">{{backupError}}</p>
           <div class="mg-actions">
             <button type="button" class="secondary" @click="backupForm=null; backupError=''" :disabled="backupBusy">Cancel</button>
-            <button type="submit" class="primary" :disabled="backupBusy || !backupForm.confirmed || !backupForm.password">{{backupBusy?'Creating backup…':'Save backup'}}</button>
+            <button type="submit" class="primary" :disabled="backupBusy || sqlBackupBusy || !backupForm.confirmed || !backupForm.password">{{backupBusy?'Creating backup…':'Save backup'}}</button>
           </div>
         </form>
         <p v-if="backupResult" class="backup-result" role="status"><strong>Backup saved</strong><code>{{backupResult.directory}}</code>

@@ -112,9 +112,9 @@ const reportExportOptions=[
 const reportInteger=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
 const emptyPage=()=>({page:1,last_page:1,total:0,from:null,to:null});
 
-async function posRequest(path,{method='GET',body,csrf,format='json'}={}) {
+async function posRequest(path,{method='GET',body,csrf,format='json',timeout=format==='csv'?60000:12000}={}) {
  const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),format==='csv'?60000:12000);
+ const timer=setTimeout(()=>controller.abort(),timeout);
  try {
    const headers={Accept:'application/json'};
    const multipart=body instanceof FormData;
@@ -122,6 +122,14 @@ async function posRequest(path,{method='GET',body,csrf,format='json'}={}) {
    if(csrf)headers['X-CSRF-TOKEN']=csrf;
    const response=await fetch(posApiBaseUrl+path,{method,headers,credentials:'include',
      body:body===undefined||multipart?body:JSON.stringify(body),signal:controller.signal});
+   if(response.ok&&format==='sql'){
+     if(!/^application\/sql(?:;|$)/i.test(response.headers.get('content-type')??''))
+       throw new Error('The POS backend did not return a SQL backup.');
+     const blob=await response.blob();
+     if(!blob.size)throw new Error('The POS backend returned an empty SQL file.');
+     const serverName=/filename="?(pos-database-\d{4}-\d{2}-\d{2}-\d{6}-PKT\.sql)"?(?:;|$)/i.exec(response.headers.get('content-disposition')??'')?.[1];
+     return {blob,name:serverName??'pos-database-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'-UTC.sql'};
+   }
    if(response.ok&&format==='csv'){
      if(!/^text\/csv(?:;|$)/i.test(response.headers.get('content-type')??''))
        throw new Error('The POS backend did not return a CSV export.');
@@ -166,7 +174,7 @@ const PosRegister = Vue.defineComponent({
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
    storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,
-   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,
+   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,sqlBackupEnabled:null,sqlBackupBusy:false,sqlBackupRequest:0,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
    reportExportOptions,reportExportRequest:0,reportExportBusy:null,
@@ -370,6 +378,7 @@ const PosRegister = Vue.defineComponent({
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
      this.settingsRequest++;this.storeProfile=defaultStoreSettings();this.settingsForm=null;
      this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
+     this.sqlBackupRequest++;this.sqlBackupEnabled=null;this.sqlBackupBusy=false;
      this.backupRequest++;this.backupEnabled=null;this.backupCheckFailed=false;this.backupBusy=false;this.backupForm=null;this.backupResult=null;this.backupError='';document.title='Point of Sale · Register';
      this.user=null;this.authState='guest';this.profile=false;this.menu=false;
      this.page='register';this.managementData=emptyManagement();this.managementForm=null;this.managementDelete=null;
@@ -442,12 +451,34 @@ const PosRegister = Vue.defineComponent({
      this.backupCheckFailed=false;
      try{
        const health=await posRequest('/api/pos/settings/backup');
-       if(seq===this.backupRequest)this.backupEnabled=health.enabled===true;
+       if(seq===this.backupRequest){
+         this.backupEnabled=health.enabled===true;
+         this.sqlBackupEnabled=health.sql_download_enabled===true;
+       }
      }catch(err){
        if(seq===this.backupRequest&&!(await this.expireSession(err))){
-         this.backupEnabled=false;this.backupCheckFailed=err.status!==404;
+         this.backupEnabled=false;this.sqlBackupEnabled=false;this.backupCheckFailed=err.status!==404;
        }
      }
+   },
+   async downloadSqlBackup(){
+     if(!this.sqlBackupEnabled||this.sqlBackupBusy||this.backupBusy||!this.user)return;
+     const seq=++this.sqlBackupRequest;
+     this.sqlBackupBusy=true;
+     try{
+       const {blob,name}=await posRequest('/api/pos/settings/backup/sql',{method:'POST',csrf:this.csrf,format:'sql',timeout:165000});
+       if(seq!==this.sqlBackupRequest)return;
+       const url=URL.createObjectURL(blob);
+       const link=document.createElement('a');
+       link.href=url;link.download=name;
+       document.body.appendChild(link);
+       link.click();
+       link.remove();
+       setTimeout(()=>URL.revokeObjectURL(url),30000);
+       this.notify('success','Check your browser downloads. Keep the SQL file private.','Database download started');
+     }catch(err){
+       if(seq===this.sqlBackupRequest&&!(await this.expireSession(err)))this.notify('error',err.message,'Could not download database');
+     }finally{if(seq===this.sqlBackupRequest)this.sqlBackupBusy=false;}
    },
    openBackupForm(){
      this.backupResult=null;this.backupError='';
@@ -456,7 +487,7 @@ const PosRegister = Vue.defineComponent({
    },
    async createLocalBackup(){
      const form=this.backupForm;
-     if(this.backupBusy||!form?.password||!form.confirmed||!this.backupEnabled)return;
+     if(this.backupBusy||this.sqlBackupBusy||!form?.password||!form.confirmed||!this.backupEnabled)return;
      const actor=this.user?.email;
      const body={password:form.password,writers_paused:form.confirmed,request_id:form.requestId};
      form.password='';

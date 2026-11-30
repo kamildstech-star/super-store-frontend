@@ -100,4 +100,4 @@ In **Inventory**, positive stock with no verified cost is marked **Unknown**. Us
 
 ### Backup & Restore
 
-Open **Settings → Backup & Restore**. A configured single-PC localhost POS can save the SQL dump and private product images together to a protected folder on the backend computer. Confirm the write pause and re-enter the current POS password. The browser never receives the dump and cannot restore over the live database. See the [backend setup and restore guide](https://github.com/kamildstech-star/super-store-backend/blob/main/docs/backup-and-restore.md).
+Open **Settings → Backup & Restore → Download database backup (.sql)** to download the configured POS database in one click from an opted-in localhost POS. Images are not included. The separate **Full recovery copy** action saves SQL and private product images to a protected backend folder, after a write-pause confirmation and password. Neither action can restore over the live database. See the [backend setup and restore guide](https://github.com/kamildstech-star/super-store-backend/blob/main/docs/backup-and-restore.md).

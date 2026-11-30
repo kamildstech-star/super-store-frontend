@@ -364,6 +364,10 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 
 .backup-heading,.backup-confirm{display:flex;align-items:flex-start;gap:10px}
 .backup-heading p,.backup-options p{margin:4px 0 10px}
+.backup-download{padding:12px 0;border-bottom:1px solid var(--border)}
+.backup-download .primary{min-height:36px}
+.backup-download .report-caption{margin:4px 0 10px}
+.backup-download .primary + .report-caption{margin:8px 0 0}
 .backup-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
 .backup-options section{border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}
 .backup-options h3{font-size:15px;font-weight:750}
