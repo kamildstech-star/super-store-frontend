@@ -141,6 +141,10 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
      const message=Object.values(data?.errors??{}).flat().join(' ')||data?.message||'The POS API returned '+response.status+'.';
      const err=new Error(response.status===419?'Your session expired. Reload and sign in again.':message);
      err.status=response.status;
+     if(format==='sql'&&response.status===429){
+       const retry=response.headers.get('Retry-After')?.trim()??'';
+       err.retryAfterSeconds=/^\d{1,9}$/.test(retry)?Math.max(1,Number(retry)):60;
+     }
      throw err;
    }
    if(data===null)throw new Error('The POS backend did not return JSON.');
@@ -174,7 +178,7 @@ const PosRegister = Vue.defineComponent({
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
    storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,
-   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,sqlBackupEnabled:null,sqlBackupBusy:false,sqlBackupRequest:0,
+   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,sqlBackupEnabled:null,sqlBackupBusy:false,sqlBackupRequest:0,sqlBackupRetrySeconds:0,sqlBackupRetryTimer:null,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
    reportExportOptions,reportExportRequest:0,reportExportBusy:null,
@@ -279,6 +283,7 @@ const PosRegister = Vue.defineComponent({
    this.stockAlertsTimer=setInterval(this.refreshVisibleStockAlerts,stockAlertInterval);
  },
  beforeUnmount(){
+   this.clearSqlBackupRetry();
    clearTimeout(this.listTimer);clearTimeout(this.customerLookupTimer);
    window.removeEventListener('keydown',this.keyboard);
    document.removeEventListener('pointerdown',this.closeOutsideHeader);
@@ -378,6 +383,7 @@ const PosRegister = Vue.defineComponent({
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
      this.settingsRequest++;this.storeProfile=defaultStoreSettings();this.settingsForm=null;
      this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
+     this.clearSqlBackupRetry();
      this.sqlBackupRequest++;this.sqlBackupEnabled=null;this.sqlBackupBusy=false;
      this.backupRequest++;this.backupEnabled=null;this.backupCheckFailed=false;this.backupBusy=false;this.backupForm=null;this.backupResult=null;this.backupError='';document.title='Point of Sale · Register';
      this.user=null;this.authState='guest';this.profile=false;this.menu=false;
@@ -461,8 +467,23 @@ const PosRegister = Vue.defineComponent({
        }
      }
    },
+   clearSqlBackupRetry(){
+     if(this.sqlBackupRetryTimer!==null)clearInterval(this.sqlBackupRetryTimer);
+     this.sqlBackupRetryTimer=null;
+     this.sqlBackupRetrySeconds=0;
+   },
+   waitForSqlBackupRetry(seconds){
+     this.clearSqlBackupRetry();
+     const retryAt=performance.now()+seconds*1000;
+     this.sqlBackupRetrySeconds=seconds;
+     this.sqlBackupRetryTimer=setInterval(()=>{
+       const left=Math.ceil((retryAt-performance.now())/1000);
+       if(left>0)this.sqlBackupRetrySeconds=left;
+       else this.clearSqlBackupRetry();
+     },250);
+   },
    async downloadSqlBackup(){
-     if(!this.sqlBackupEnabled||this.sqlBackupBusy||this.backupBusy||!this.user)return;
+     if(!this.sqlBackupEnabled||this.sqlBackupBusy||this.sqlBackupRetrySeconds||this.backupBusy||!this.user)return;
      const seq=++this.sqlBackupRequest;
      this.sqlBackupBusy=true;
      try{
@@ -477,7 +498,12 @@ const PosRegister = Vue.defineComponent({
        setTimeout(()=>URL.revokeObjectURL(url),30000);
        this.notify('success','Check your browser downloads. Keep the SQL file private.','Database download started');
      }catch(err){
-       if(seq===this.sqlBackupRequest&&!(await this.expireSession(err)))this.notify('error',err.message,'Could not download database');
+       if(seq===this.sqlBackupRequest&&!(await this.expireSession(err))){
+         if(err.status===429){
+           this.waitForSqlBackupRetry(err.retryAfterSeconds);
+           this.notify('warning','Wait for the countdown on the backup button, then try once.','Backup temporarily paused');
+         }else this.notify('error',err.message,'Could not download database');
+       }
      }finally{if(seq===this.sqlBackupRequest)this.sqlBackupBusy=false;}
    },
    openBackupForm(){

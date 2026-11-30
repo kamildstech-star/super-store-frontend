@@ -160,9 +160,9 @@
       </p>
       <p v-else-if="sqlBackupEnabled===null" class="report-caption" role="status">Checking backup availability…</p>
       <template v-else>
-        <button class="primary" type="button" :disabled="!sqlBackupEnabled || sqlBackupBusy || backupBusy"
+        <button class="primary" type="button" :disabled="!sqlBackupEnabled || sqlBackupBusy || sqlBackupRetrySeconds > 0 || backupBusy"
           :aria-busy="sqlBackupBusy" @click="downloadSqlBackup"><pos-icon name="export"></pos-icon>
-          {{sqlBackupBusy?'Preparing SQL backup…':'Download database backup (.sql)'}}
+          {{sqlBackupBusy?'Preparing SQL backup…':sqlBackupRetrySeconds?'Retry backup in '+sqlBackupRetrySeconds+'s':'Download database backup (.sql)'}}
         </button>
         <p v-if="!sqlBackupEnabled" class="report-caption">SQL download requires one-time setup and a localhost connection. See the setup guide below.</p>
       </template>
