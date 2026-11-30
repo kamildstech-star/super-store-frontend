@@ -97,3 +97,7 @@ In **Purchases**, select **Untracked only** and open the receipt. Choose **Recon
 ### Gross margin
 
 In **Inventory**, positive stock with no verified cost is marked **Unknown**. Use its **Verify stock cost** action only with a verified total acquisition cost for the quantity shown, and enter your evidence reference. This changes future costing only, not quantities, cash or old sales. For new stock use **Purchase Receiving** with actual costs. **Reports → Gross margin** shows costed revenue, COGS and margin over the selected Pakistan date range. **Partial** means it excludes transactions or lines whose costs are unknown; it is not total store margin. This feature requires the matching backend migration.
+
+### Backup & Restore
+
+Open **Settings → Backup & Restore**. A configured single-PC localhost POS can save the SQL dump and private product images together to a protected folder on the backend computer. Confirm the write pause and re-enter the current POS password. The browser never receives the dump and cannot restore over the live database. See the [backend setup and restore guide](https://github.com/kamildstech-star/super-store-backend/blob/main/docs/backup-and-restore.md).

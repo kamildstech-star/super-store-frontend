@@ -16,7 +16,7 @@ function proxyPos(req, res) {
   const {connection, 'proxy-connection': proxyConnection, ...headers} = req.headers;
   const backend = request({
     hostname: '127.0.0.1', port: 8000, path: req.url, method: req.method,
-    headers, timeout: 10000,
+    headers, timeout: req.method === 'POST' && req.url === '/api/pos/settings/backup' ? 155000 : 10000,
   }, (response) => {
     res.writeHead(response.statusCode, response.headers);
     response.pipe(res);

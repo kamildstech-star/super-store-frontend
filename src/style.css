@@ -361,3 +361,19 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 
 /* Keep keyboard focus visible on the full set of native controls. */
 :where(select,a[href],[tabindex]):focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+
+.backup-heading,.backup-confirm{display:flex;align-items:flex-start;gap:10px}
+.backup-heading p,.backup-options p{margin:4px 0 10px}
+.backup-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+.backup-options section{border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}
+.backup-options h3{font-size:15px;font-weight:750}
+.backup-options :is(.primary,.secondary){min-height:36px}
+.backup-form,.backup-result{display:grid;gap:8px}
+.backup-form .mg-actions{margin-top:0}
+.backup-confirm{font-size:13px;cursor:pointer}
+.backup-confirm input{accent-color:var(--plum);width:16px;height:16px;margin-top:2px;flex:none}
+p.backup-result{margin:10px 0 0;padding:9px;background:#ecf8ef;color:#205532;border-radius:5px;font-size:13px}
+.backup-result code{overflow-wrap:anywhere}
+.backup-guide{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.backup-guide svg{width:16px;height:16px}
+@media(max-width:680px){.backup-options{grid-template-columns:minmax(0,1fr)}}

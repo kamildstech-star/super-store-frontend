@@ -166,6 +166,7 @@ const PosRegister = Vue.defineComponent({
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
    storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,
+   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
    reportExportOptions,reportExportRequest:0,reportExportBusy:null,
@@ -368,7 +369,8 @@ const PosRegister = Vue.defineComponent({
      this.cartReady=false;this.cartScope=null;this.purchasePending=null;
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
      this.settingsRequest++;this.storeProfile=defaultStoreSettings();this.settingsForm=null;
-     this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;document.title='Point of Sale · Register';
+     this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
+     this.backupRequest++;this.backupEnabled=null;this.backupCheckFailed=false;this.backupBusy=false;this.backupForm=null;this.backupResult=null;this.backupError='';document.title='Point of Sale · Register';
      this.user=null;this.authState='guest';this.profile=false;this.menu=false;
      this.page='register';this.managementData=emptyManagement();this.managementForm=null;this.managementDelete=null;
      this.authError='';this.catalog=[];this.categories=[allProducts];this.category='all';this.query='';
@@ -387,6 +389,7 @@ const PosRegister = Vue.defineComponent({
      if(this.managementBusy||this.pendingSubmission)return;
      if(this.editingOrder){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
+     if(page!=='settings'&&!this.backupBusy&&this.backupForm)this.backupForm.password='';
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
      this.managementForm=null;this.managementDelete=null;this.managementError='';
      this.resetListing();
@@ -395,7 +398,7 @@ const PosRegister = Vue.defineComponent({
        await this.refreshInventory(1);return;
      }
      if(page==='register'){await this.loadCatalog();return;}
-     if(page==='settings'){await this.loadStoreSettings(true);return;}
+     if(page==='settings'){await Promise.all([this.loadStoreSettings(true),this.checkBackup()]);return;}
      if(page==='drawer'){this.closeShift=null;this.viewedShift=null;await this.loadDrawer();return;}
      await Promise.all([this.loadListing(1), ...(['products','purchases'].includes(page)?[this.loadProductOptions()]:[]), ...(page==='purchases'?[this.loadPurchaseOptions()]:[])]);
    },
@@ -433,6 +436,42 @@ const PosRegister = Vue.defineComponent({
          this.notify('error',err.message,'Could not load store settings');
        }
      }finally{if(forEdit&&request===this.settingsRequest)this.settingsBusy=false;}
+   },
+   async checkBackup(){
+     const seq=++this.backupRequest;
+     this.backupCheckFailed=false;
+     try{
+       const health=await posRequest('/api/pos/settings/backup');
+       if(seq===this.backupRequest)this.backupEnabled=health.enabled===true;
+     }catch(err){
+       if(seq===this.backupRequest&&!(await this.expireSession(err))){
+         this.backupEnabled=false;this.backupCheckFailed=err.status!==404;
+       }
+     }
+   },
+   openBackupForm(){
+     this.backupResult=null;this.backupError='';
+     this.backupForm={password:'',confirmed:false,requestId:crypto.randomUUID()};
+     this.$nextTick(()=>document.getElementById('backup-password')?.focus());
+   },
+   async createLocalBackup(){
+     const form=this.backupForm;
+     if(this.backupBusy||!form?.password||!form.confirmed||!this.backupEnabled)return;
+     const actor=this.user?.email;
+     const body={password:form.password,writers_paused:form.confirmed,request_id:form.requestId};
+     form.password='';
+     this.backupBusy=true;this.backupError='';
+     try{
+       const result=await posRequest('/api/pos/settings/backup',{method:'POST',body,csrf:this.csrf,timeout:165000});
+       if(this.user?.email!==actor)return;
+       this.backupResult=result;this.backupForm=null;
+       this.notify('success','Database and product images were saved together.','Backup created');
+     }catch(err){
+       if(this.user?.email===actor&&!(await this.expireSession(err))){
+         this.backupError=err.status?err.message:'Backup completion could not be confirmed. Re-enter your password to retry the same backup.';
+         this.$nextTick(()=>document.getElementById('backup-password')?.focus());
+       }
+     }finally{if(this.user?.email===actor)this.backupBusy=false;}
    },
    async saveStoreSettings(){
      if(this.managementBusy||this.settingsBusy||this.settingsError||this.settingsConflict||!this.settingsDirty)return;
