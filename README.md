@@ -37,7 +37,7 @@ Management and Orders tables load one server page at a time. Search filters the 
 - On phones, swipe the page icons in the top bar horizontally if some are off screen.
 - **Cash checkout:** Enter the cash received in PKR or choose **Exact amount**. The register displays change, and Laravel rejects a short payment. Cash is the only payment option for new sales. Older receipts retain their original payment method.
 - **Receipt:** A finalized sale opens its receipt. Choose **Print receipt** to use the browser print dialog (select your receipt printer/paper size and disable browser headers and footers if enabled). Reopen any finalized receipt using the receipt icon in **Orders**. Older cash receipts do not display tender or change that was never recorded.
-- **Retry:** If a save is not confirmed, use **Resolve previous save** and **Retry original submission**. The working cart is locked until the original submission has a known result. The same-tab, same-session recovery also works after a refresh; it is not offline checkout. If the login session has ended, check Orders before repeating a sale.
+- **Retry:** If a save is not confirmed, use **Resolve previous save** and **Retry original submission**. The working cart is locked until the original submission has a known result. The same-tab, same-session recovery also works after a refresh; it is not offline checkout. If the login session has ended, [recover the checkout after signing in again](#recover-a-checkout-after-signing-in-again) before repeating a sale. For an unconfirmed stock movement, use **Retry original stock entry** in the original tab; do not enter it as a new movement.
 - In **Orders**, the pencil edits draft orders only. Click a row for read-only order details, or the eye icon for a quick preview.
 
 ## Daily Sales Report
@@ -51,7 +51,7 @@ Use **Sales CSV**, **Refunds CSV** or **Drawer Closing CSV** to download every m
 
 1. Pull both repositories and run `php artisan migrate` in Laravel before running the updated frontend.
 2. In **Orders**, choose the Returns icon on a finalized cash sale. Enter the returned quantities and reason. Choose **Restock** only for resellable eligible items. **Review refund** shows what the server will record before you confirm. Refund receipts can be reprinted from the order's refund history or Reports.
-3. Open **Cash drawer** from the top bar and enter the counted opening cash. Tracking begins with that first shift. Use **Cash in/out** only for manual movements outside sales or refunds. Select **Start closing count**, enter actual cash, and confirm. The saved close shows the shortage, overage or match. Open a new shift before the next checkout or cash refund once tracking has started.
+3. Before the first cash sale or refund, open **Cash drawer** from the top bar and enter the counted opening cash. An open shift is required by default. Historical sales that were already posted without a shift stay in the Daily Sales Report. Use **Cash in/out** only for manual movements outside sales or refunds. Select **Start closing count**, enter actual cash, and confirm. The saved close shows the shortage, overage or match. Open a new shift before the next checkout or cash refund after closing a shift.
 4. If a cash write is not confirmed, leave the tab open and click **Retry original cash action**. The retry reference is saved in the same tab. Confirm if cash was physically handed over before paying again. Staff permissions are unchanged.
 
 ### Daily order numbers
@@ -86,7 +86,9 @@ The top-bar bell shows the number of active products at or below their inventory
 
 ### Supplier payments
 
-In **Purchases → Receive stock**, use **Add payment (optional)** for an amount already paid at receiving. Open a purchase receipt to see its total, paid and outstanding amounts, status, and payment history. **Record payment** adds a later installment. Choose **From cash drawer** only when the money came out of the current open shift; the app records the cash-out automatically. Choose **Outside cash drawer** otherwise. Do not also add a manual cash-out for the same payment.
+In **Purchases → Receive stock**, enter the supplier invoice or a distinct delivery reference. A matching reference for the same supplier is blocked; use **Open existing receipt** to check what was posted. Do not post the full invoice again for a split delivery.
+
+Use **Add payment (optional)** for an amount already paid at receiving. Open a purchase receipt to see its total, paid and outstanding amounts, status, and payment history. **Record payment** adds a later installment. Choose **From cash drawer** only when the money came out of the current open shift; the app records the cash-out automatically. Choose **Outside cash drawer** otherwise. Do not also add a manual cash-out for the same payment.
 
 In **Suppliers**, use the cash icon for the supplier's tracked balance and payment history. Older receipts show **Not tracked**, not zero due. They are excluded from these totals and need separate reconciliation. If posting is not confirmed, retry the original entry from the same browser tab and check physical handoff before paying again.
 

@@ -44,7 +44,6 @@
       <button data-key-target class="icon-button" type="button" aria-label="Register menu" title="Register menu" aria-controls="register-dropdown" :aria-expanded="menu" @click="menu=!menu; profile=false"><pos-icon name="menu"></pos-icon></button>
       <div id="register-dropdown" v-show="menu" class="menu-panel pos-dropdown" role="group" aria-label="Register shortcuts">
         <span class="pos-dropdown-label">Register shortcuts</span>
-        <button type="button" @click="loadSample" :disabled="catalogState!=='ready'"><pos-icon name="orders"></pos-icon> Load sample order</button>
         <button type="button" @click="newOrder"><pos-icon name="add"></pos-icon> New empty order</button>
         <button type="button" @click="openDialog('help')"><pos-icon name="register"></pos-icon> Keyboard shortcuts</button>
       </div>
@@ -364,7 +363,7 @@
   <template v-if="drawer">
     <section v-if="!drawer.active" class="cash-panel" aria-labelledby="opening-heading">
       <h2 id="opening-heading">Open cash shift</h2>
-      <p class="report-caption">{{drawer.tracking_enabled?'Open a new shift before taking payments or issuing cash refunds.':'Count the opening float to start tracking the drawer. Previous sales and refunds stay in the Daily Sales Report.'}}</p>
+      <p class="report-caption">{{drawerRequiresShift?'Open a shift before taking payments or issuing cash refunds.':'Count the opening float to start tracking the drawer. Previous sales and refunds stay in the Daily Sales Report.'}}</p>
       <form class="cash-form" @submit.prevent="submitDrawer('open')">
         <label class="mg-field">Opening cash (PKR)<input v-model="openingCash" inputmode="decimal" maxlength="18" placeholder="0.00" required></label>
         <button type="submit" class="primary" :disabled="openingMinor===null || drawerBusy || cashPending">Open drawer</button>
@@ -736,6 +735,7 @@
     <form v-else-if="actionDialog==='purchase-form' && purchaseForm" class="pos-modal-content" @submit.prevent="savePurchase">
       <div class="pos-modal-body purchase-form">
         <p v-if="purchaseError" class="mg-error" role="alert">{{purchaseError}}</p>
+        <button v-if="purchaseDuplicateId" type="button" class="secondary" @click="showPurchase(purchaseDuplicateId)">Open existing receipt {{purchaseRef(purchaseDuplicateId)}}</button>
         <p class="pos-modal-description">Post the delivery to add stock. Leave payment off if you have not paid the supplier.</p>
         <fieldset class="purchase-fields" :disabled="managementBusy || Boolean(purchasePending)">
           <div class="mg-field-grid">
@@ -1112,7 +1112,7 @@
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
       <p v-if="paymentDrawerError" class="mg-error" role="alert">{{paymentDrawerError}} <button type="button" class="secondary" @click="loadPaymentDrawer">Retry drawer check</button></p>
       <p v-else-if="!paymentDrawer" class="report-caption" role="status">Checking cash drawer…</p>
-      <p v-else-if="paymentDrawer.tracking_enabled && !paymentDrawer.active" class="mg-error">Cash drawer is closed. Open a shift from the Cash drawer menu to finalize a sale.</p>
+      <p v-else-if="paymentRequiresDrawer && !paymentDrawer.active" class="mg-error">Cash drawer is closed. Open a shift from the Cash drawer menu to finalize a sale.</p>
       <p v-else-if="paymentDrawer.active" class="report-caption">Cash shift {{recordRef(paymentDrawer.active.id)}}</p>
       <p v-if="cashPending" class="mg-error">Resolve the previous cash action before finalizing.</p>
       <div class="cash-tender">
@@ -1161,7 +1161,7 @@
     <div class="pos-modal-body">
       <p v-if="returnError" class="mg-error" role="alert">{{returnError}}</p>
       <p v-if="returnBusy" role="status">Checking return…</p>
-      <p v-if="returnDrawer?.tracking_enabled && !returnDrawer.active" class="mg-error">Open a cash shift before recording a refund.</p>
+      <p v-if="returnDrawer && returnRequiresDrawer && !returnDrawer.active" class="mg-error">Open a cash shift before recording a refund.</p>
       <p v-else-if="returnDrawer?.active" class="report-caption">Refunds will be deducted from cash shift {{recordRef(returnDrawer.active.id)}}.</p>
       <p v-else-if="returnDrawer" class="report-caption">Drawer tracking has not started. This refund will appear in the Daily Sales Report only.</p>
       <div v-if="cashPending" class="cash-panel">
@@ -1202,7 +1202,7 @@
     <footer class="pos-modal-footer">
       <button type="button" class="secondary" @click="$event.target.closest('dialog').close()">Close</button>
       <button v-if="returnQuote && !cashPending" type="button" class="secondary" @click="returnQuote=null">Back to items</button>
-      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!returnDrawer || (returnDrawer.tracking_enabled && !returnDrawer.active)">Record cash refund</button>
+      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!returnDrawer || (returnRequiresDrawer && !returnDrawer.active)">Record cash refund</button>
       <button v-else-if="!cashPending && returnRows.some(row=>row.remaining_milli)" type="button" class="primary" @click="previewReturn" :disabled="returnBusy">Review refund</button>
     </footer>
   </div>
