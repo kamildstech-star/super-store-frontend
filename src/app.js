@@ -161,6 +161,7 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
 
 const pages = [{id:'register',label:'Register'}, {id:'orders',label:'Orders'}, {id:'inventory',label:'Inventory',icon:'archive'}, {id:'purchases',label:'Purchases',icon:'basket'},
   {id:'reports',label:'Reports',icon:'grid'}, {id:'drawer',label:'Cash drawer',icon:'cash'}, ...Object.entries(manager).map(([id,item])=>({id,label:item.title,icon:item.icon})), {id:'settings',label:'Settings',icon:'settings'}];
+const checkoutRecoveryPath='/api/pos/checkout-recovery';
 const pendingReadPages=new Set(['register','orders','reports']);
 const maxCashMinor=9000000000000000;
 const cashStorageKey='super-store.pos.cash.v1:';
@@ -202,7 +203,7 @@ const PosRegister = Vue.defineComponent({
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
    stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
-   paymentMethods:{cash:'Cash',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptOrder:null,pendingSubmission:null,
+   paymentMethods:{cash:'Cash',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
    orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
@@ -350,7 +351,7 @@ const PosRegister = Vue.defineComponent({
        this.readCashRecovery();
        this.readPurchaseRecovery();
        this.authState=this.user?'ready':'guest';
-       if(this.user)await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts()]);
+       if(this.user)await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
      }catch(err){this.authState='unavailable';this.authError=err.message;}
    },
    async login(){
@@ -362,7 +363,7 @@ const PosRegister = Vue.defineComponent({
        this.readCashRecovery();
        this.readPurchaseRecovery();
        this.loginForm={email:'',password:''};
-       await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts()]);
+       await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
      }catch(err){
        this.loginForm.password='';
        this.authError=err.message;
@@ -398,7 +399,7 @@ const PosRegister = Vue.defineComponent({
      this.page='register';this.managementData=emptyManagement();this.managementForm=null;this.managementDelete=null;
      this.authError='';this.catalog=[];this.categories=[allProducts];this.category='all';this.query='';
      this.pendingSubmission=null;this.orderSaveError='';this.dialogName='';document.getElementById('dialog')?.close();
-     this.closeReceipt();this.editingOrder=null;this.parkedDraft=null;
+     this.receiptRecoveryId=null;this.closeReceipt();this.editingOrder=null;this.parkedDraft=null;
      this.clearOrder();this.resetListing();
      this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
    },
@@ -1126,7 +1127,7 @@ const PosRegister = Vue.defineComponent({
        }else if(this.page==='register'){await this.loadCatalog();}
        else if(this.page==='inventory'){await this.loadListing();}
      }catch(err){
-       if([403,404,409,422].includes(err.status)){
+       if(!this.recoveryKey(attempt)&&[403,404,409,422].includes(err.status)){
          this.purchasePending=null;
          try{sessionStorage.removeItem(key);}catch{}
          if((isPayment?pending.body:pending.payment)?.source==='drawer')void this.loadPaymentDrawer();
@@ -1279,7 +1280,7 @@ const PosRegister = Vue.defineComponent({
      const edit=this.editingOrder;
      const body={
        ...(edit?{revision:edit.revision,[finalize?'checkout_id':'update_id']:crypto.randomUUID()}:{request_id:this.orderRequestId??=crypto.randomUUID()}),
-       ...(finalize?{payment_method:'cash',cash_received_minor:this.cashMinor,cash_session_id:this.paymentDrawer.active?.id??null}:{}),
+       ...(finalize?{recoverable:true,payment_method:'cash',cash_received_minor:this.cashMinor,cash_session_id:this.paymentDrawer.active?.id??null}:{}),
        customer:this.customer||null,customer_id:this.customerId,note:this.note||null,
        lines:this.lines.map(l=>({sku:l.id,qty:l.qty,price_minor:l.price,discount:l.discount})),
      };
@@ -1293,11 +1294,20 @@ const PosRegister = Vue.defineComponent({
    },
    async submitPendingOrder(){
      const attempt=this.pendingSubmission;
-     if(this.orderSaving||!attempt)return;
+     if(this.orderSaving||!attempt||attempt.remoteOnly)return;
      // Persist the immutable request before sending so reload can replay the original operation.
      if(this.workingCart)this.persistCart(this.workingCart);
      this.orderSaving=true;this.orderSaveError='';
      try{
+       const recoveryId=this.recoveryKey(attempt);
+       if(recoveryId){
+         const prepared=await this.prepareCheckout(attempt);
+         if(['committed','acknowledged'].includes(prepared.state)){
+           await this.showRecoveredCheckout(prepared,attempt);
+           return;
+         }
+         if(prepared.state!=='pending')throw new Error('Check the previous checkout status before retrying.');
+       }
        const saved=await posRequest(attempt.path,{method:attempt.method,csrf:this.csrf,body:attempt.body});
        if(!saved?.id||!Array.isArray(saved.lines)||(attempt.finalize&&!saved.finalized_at))throw new Error('The server did not confirm the expected order.');
        this.pendingSubmission=null;
@@ -1313,7 +1323,7 @@ const PosRegister = Vue.defineComponent({
        }else{
          await this.goPage('orders');
          if(saved.finalized_at){
-           this.openReceipt(saved);
+           this.openReceipt(saved,recoveryId);
            void this.loadStockAlerts(true);
            this.notify('success','Order '+this.orderRef(saved)+' paid in cash.','Sale finalized');
          }else{
@@ -1331,9 +1341,9 @@ const PosRegister = Vue.defineComponent({
          }else this.orderSaveError=err.message;
        }else{
          this.dialogName='recover';
-         const detail=err.status?'Server response: HTTP '+err.status+'.':'No usable response from the POS server.';
+         const detail=[403,404,409,422].includes(err.status)?err.message:err.status?'Server response: HTTP '+err.status+'.':'No usable response from the POS server.';
          attempt.failure=detail;
-         this.orderSaveError=detail+' Retry the original submission after checking the backend. Do not enter the sale again.';
+         this.orderSaveError=detail+' Check checkout status before entering the sale again.';
        }
        if(this.workingCart)this.persistCart(this.workingCart);
      }finally{this.orderSaving=false;}
@@ -1342,9 +1352,102 @@ const PosRegister = Vue.defineComponent({
      const d=document.getElementById('dialog');
      return d?.open?new Promise(resolve=>d.addEventListener('close',resolve,{once:true})):Promise.resolve();
    },
-   openReceipt(order){
+   recoveryKey(attempt){
+     return attempt?.recoveryId??(attempt?.body?.recoverable?(attempt.body.checkout_id??attempt.body.request_id):null);
+   },
+   async prepareCheckout(attempt){
+     const result=await posRequest(checkoutRecoveryPath,{method:'POST',csrf:this.csrf,
+       body:{id:this.recoveryKey(attempt),draft_id:attempt.edit?.order.id??null}});
+     if(result.attempt?.id!==this.recoveryKey(attempt))throw new Error('The server did not confirm the checkout reference.');
+     return result.attempt;
+   },
+   applyCheckoutStatus(state){
+     if(!state)return;
+     const local=this.pendingSubmission;
+     if(this.recoveryKey(local)===state.id){
+       this.pendingSubmission={...local,serverState:state.state};
+       return;
+     }
+     // Keep another tab’s sale separate from any cart already open in this tab.
+     this.pendingSubmission={finalize:true,remoteOnly:true,recoveryId:state.id,serverState:state.state};
+   },
+   async loadCheckoutRecovery(){
+     const scope=this.cartScope;
+     try{
+       const data=await posRequest(checkoutRecoveryPath);
+       if(scope&&scope===this.cartScope&&!this.orderSaving&&!this.receiptRecoveryId)this.applyCheckoutStatus(data.attempt);
+     }catch(err){
+       if(scope&&scope===this.cartScope)this.notify('warning','Checkout history could not be checked. New payments will be checked by the server before they are sent.','Checkout recovery');
+     }
+   },
+   async checkPendingCheckout(close=false){
+     const attempt=this.pendingSubmission;
+     const id=this.recoveryKey(attempt);
+     if(!id||this.orderSaving)return;
+     this.orderSaving=true;this.orderSaveError='';
+     try{
+       let state;
+       if(close&&!attempt.remoteOnly){
+         // If prepare's response was lost, get the same reservation before fencing it.
+         try{state=await this.prepareCheckout(attempt);}catch(err){if(err.status!==409)throw err;}
+       }
+       try{
+         const reply=await posRequest(checkoutRecoveryPath+'/'+id,close?
+           {method:'POST',csrf:this.csrf,body:{action:'close'}}:{});
+         state=reply.attempt;
+       }catch(err){
+         if(err.status!==404)throw err;
+         const active=(await posRequest(checkoutRecoveryPath)).attempt;
+         if(active){this.applyCheckoutStatus(active);return;}
+         throw new Error('No checkout is registered yet. Retry the original submission before starting another sale.');
+       }
+       if(!state||state.id!==id)throw new Error('The checkout status could not be confirmed.');
+       if(['committed','acknowledged'].includes(state.state)){
+         await this.showRecoveredCheckout(state,attempt);
+       }else if(state.state==='closed'){
+         this.pendingSubmission=null;
+         if(!attempt.remoteOnly&&!attempt.edit)this.orderRequestId=null;
+         this.orderSaving=false;this.closeDialog();
+         this.notify('info','No sale was recorded for this attempt.','Checkout closed');
+       }else{
+         this.applyCheckoutStatus(state);
+         this.orderSaveError='No sale is confirmed. Close the unrecorded attempt if you want to start again.';
+       }
+     }catch(err){if(!(await this.expireSession(err)))this.orderSaveError=err.message;}
+     finally{this.orderSaving=false;}
+   },
+   async showRecoveredCheckout(state,attempt){
+     if(!state.sale_id)throw new Error('The saved receipt could not be identified.');
+     const receipt=await posRequest('/api/pos/orders/'+state.sale_id);
+     if(receipt.id!==state.sale_id||!receipt.finalized_at)throw new Error('The server did not return the saved receipt.');
+     this.pendingSubmission=null;
+     if(!attempt.remoteOnly){
+       if(attempt.edit)this.restoreParkedDraft();
+       else this.startNew();
+     }
+     const closed=this.waitForOrderDialogClose();
+     this.orderSaving=false;this.closeDialog();
+     await closed;
+     await this.goPage('orders');
+     this.openReceipt(receipt,state.state==='committed'?state.id:null);
+     this.notify('success','Found the original sale. Do not take payment again.','Receipt recovered');
+   },
+   async receiptClosed(){
+     const id=this.receiptRecoveryId;
+     this.receiptRecoveryId=null;this.receiptOrder=null;
+     if(!id||!this.user)return;
+     const scope=this.cartScope;
+     try{
+       const {attempt}=await posRequest(checkoutRecoveryPath+'/'+id,{method:'POST',csrf:this.csrf,body:{action:'acknowledge'}});
+       if(attempt?.state!=='acknowledged')throw new Error('The receipt acknowledgement was not confirmed.');
+     }catch(err){
+       if(scope===this.cartScope&&!this.pendingSubmission)this.applyCheckoutStatus({id,state:'committed'});
+     }
+   },
+   openReceipt(order,recoveryId=null){
      if(!order?.finalized_at)return;
      this.closeActionDialog(true);
+     this.receiptRecoveryId=recoveryId;
      this.receiptOrder=order;
      this.$nextTick(()=>{const d=document.getElementById('receipt-dialog');if(d&&!d.open)d.showModal();});
    },

@@ -67,7 +67,7 @@
   </div>
 </header>
 <section v-if="user && pendingSubmission" class="submission-banner" aria-label="Pending order submission">
-  <p role="status">Previous save not confirmed. You can review Orders, but retry the original before changing the cart.</p>
+  <p role="status">{{ pendingSubmission.serverState==='committed' ? 'The previous payment was saved. Open its original receipt before taking payment again.' : 'Previous save not confirmed. Check its outcome before starting another sale.' }}</p>
   <button type="button" class="secondary" :disabled="orderSaving" @click="openDialog('recover')">Resolve previous save</button>
   <button v-if="page!=='orders'" type="button" class="secondary" :disabled="orderSaving" @click="inspectPendingOrders">View orders</button>
 </section>
@@ -1080,14 +1080,17 @@
       </form>
     </template>
     <template v-if="dialogName==='recover' && pendingSubmission">
-      <p>The server may have saved this order. Retry the same submission to confirm its outcome without adding a second sale.</p>
-      <div class="payment-preview"><span>{{pendingSubmission.finalize ? 'Finalize · '+paymentMethods[pendingSubmission.body.payment_method] : 'Save draft'}}</span><strong>{{money(pendingSubmission.total)}}</strong></div>
-      <p v-if="pendingSubmission.body.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}} · Expected change: {{money(pendingSubmission.body.cash_received_minor - pendingSubmission.total)}}</p>
+      <p>{{pendingSubmission.remoteOnly ? 'This checkout was started in another tab or login session. Check for its original receipt before taking payment again.' : 'The server may have saved this order. No retry will create a second sale for this attempt.'}}</p>
+      <div v-if="!pendingSubmission.remoteOnly" class="payment-preview"><span>{{pendingSubmission.finalize ? 'Finalize · '+paymentMethods[pendingSubmission.body.payment_method] : 'Save draft'}}</span><strong>{{money(pendingSubmission.total)}}</strong></div>
+      <p v-if="pendingSubmission.body?.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}} · Expected change: {{money(pendingSubmission.body.cash_received_minor - pendingSubmission.total)}}</p>
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
       <div class="dialog-buttons">
-        <button type="button" @click="closeDialog" :disabled="orderSaving">Close</button>
+        <button type="button" @click="closeDialog" :disabled="orderSaving">Back</button>
         <button type="button" class="secondary" @click="inspectPendingOrders" :disabled="orderSaving">View orders</button>
-        <button type="button" class="primary" @click="submitPendingOrder" :disabled="orderSaving">{{orderSaving?'Checking…':'Retry original submission'}}</button>
+        <button v-if="recoveryKey(pendingSubmission) && pendingSubmission.serverState!=='committed'" type="button" class="secondary" @click="checkPendingCheckout(true)" :disabled="orderSaving">Close unrecorded attempt</button>
+        <button v-if="!pendingSubmission.remoteOnly && !recoveryKey(pendingSubmission)" type="button" class="primary" @click="submitPendingOrder" :disabled="orderSaving">Retry original submission</button>
+        <button v-if="!pendingSubmission.remoteOnly && recoveryKey(pendingSubmission) && pendingSubmission.serverState!=='committed'" type="button" class="secondary" @click="submitPendingOrder" :disabled="orderSaving">Retry original submission</button>
+        <button v-if="recoveryKey(pendingSubmission)" type="button" class="primary" @click="checkPendingCheckout()" :disabled="orderSaving">{{orderSaving?'Checking…':'Check checkout status'}}</button>
       </div>
     </template>
     <template v-if="dialogName==='park'">
@@ -1197,7 +1200,7 @@
     </footer>
   </div>
 </dialog>
-<dialog id="receipt-dialog" class="receipt-dialog" :data-receipt-width="activeReceiptWidth" aria-labelledby="receipt-heading" @close="receiptOrder=null">
+<dialog id="receipt-dialog" class="receipt-dialog" :data-receipt-width="activeReceiptWidth" aria-labelledby="receipt-heading" @close="receiptClosed">
   <template v-if="receiptOrder">
     <article v-if="receiptOrder.refund" class="receipt-paper receipt-layout">
       <header class="receipt-heading">

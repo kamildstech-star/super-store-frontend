@@ -105,3 +105,13 @@ Open **Settings → Backup & Restore → Download database backup (.sql)** to do
 ### Store logo
 
 In **Settings → Store details**, choose an optional PNG, JPG or WebP (maximum 1 MB and 1600 × 1600 pixels). Preview it at 58 or 80 mm, then select **Save settings**. New sale and refund receipt headers fit it without cropping. **Remove logo** applies to new receipts; older receipts use their saved logo.
+
+### Recover a checkout after signing in again
+
+With the matching migrated Laravel backend, sign in using the same POS account
+and choose **Resolve previous save → Check checkout status**. If the sale was
+recorded, the original receipt opens. Closing that receipt acknowledges the
+attempt. If no payment was recorded, **Close unrecorded attempt** releases the
+register without posting a sale. It also prevents a delayed submission of that
+attempt. If the original tab still has the checkout details, it can retry the
+original attempt instead. Review cash already received before starting over.
