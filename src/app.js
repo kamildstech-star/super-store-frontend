@@ -86,6 +86,7 @@ const manager = {
    {key:'name',label:'Name'},{key:'email',label:'Email (optional)',type:'email',optional:true},
    {key:'phone',label:'Phone (optional)',type:'tel',optional:true}]},
 };
+const stockStorageKey='super-store.pos.stock.v1:';
 const purchaseStorageKey='super-store.pos.purchase.v1:';
 let purchaseLineId=0;
 const supplierPaymentForm=()=>({amount:'',source:'external',note:''});
@@ -145,6 +146,7 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
      const message=Object.values(data?.errors??{}).flat().join(' ')||data?.message||'The POS API returned '+response.status+'.';
      const err=new Error(response.status===419?'Your session expired. Reload and sign in again.':message);
      err.status=response.status;
+     err.apiError=typeof data?.message==='string';
      if(format==='sql'&&response.status===429){
        const retry=response.headers.get('Retry-After')?.trim()??'';
        err.retryAfterSeconds=/^\d{1,9}$/.test(retry)?Math.max(1,Number(retry)):60;
@@ -200,13 +202,13 @@ const PosRegister = Vue.defineComponent({
    customerChoice:null,customerCandidates:[],customerLookupRequest:0,customerLookupTimer:null,customerSearch:'',customerLookupBusy:false,
    customerLookupError:false,customerHasMore:false,customerCreateForm:null,customerCreateError:'',
    stockAlerts:null,stockAlertsBusy:false,stockAlertsError:false,stockAlertsRequest:0,stockAlertsTimer:null,editExitStockAlerts:false,
-   inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',
+   inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',stockPending:null,stockRetryNotice:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
    stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    paymentMethods:{cash:'Cash',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
-   orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
+   orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',catalogRequest:0,catalogRefreshing:false,catalogRefreshedAt:0,category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
  computed:{
    workingCart(){
      const cart=this.editingOrder ? this.parkedDraft : this;
@@ -288,6 +290,7 @@ const PosRegister = Vue.defineComponent({
    document.addEventListener('pointerdown',this.closeOutsideHeader);
    document.addEventListener('focusin',this.closeOutsideHeader);
    document.addEventListener('visibilitychange',this.refreshVisibleStockAlerts);
+   window.addEventListener('focus',this.refreshVisibleStockAlerts);
    this.stockAlertsTimer=setInterval(this.refreshVisibleStockAlerts,stockAlertInterval);
  },
  beforeUnmount(){
@@ -298,7 +301,8 @@ const PosRegister = Vue.defineComponent({
    document.removeEventListener('pointerdown',this.closeOutsideHeader);
    document.removeEventListener('focusin',this.closeOutsideHeader);
    document.removeEventListener('visibilitychange',this.refreshVisibleStockAlerts);
-   clearInterval(this.stockAlertsTimer);this.stockAlertsRequest++;
+   window.removeEventListener('focus',this.refreshVisibleStockAlerts);
+   clearInterval(this.stockAlertsTimer);this.stockAlertsRequest++;this.catalogRequest++;
  },
  methods:{
    art,
@@ -350,6 +354,7 @@ const PosRegister = Vue.defineComponent({
        this.restoreCart(data.cart_scope);
        this.readCashRecovery();
        this.readPurchaseRecovery();
+       this.readStockRecovery();
        this.authState=this.user?'ready':'guest';
        if(this.user)await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
      }catch(err){this.authState='unavailable';this.authError=err.message;}
@@ -362,6 +367,7 @@ const PosRegister = Vue.defineComponent({
        this.restoreCart(data.cart_scope);
        this.readCashRecovery();
        this.readPurchaseRecovery();
+       this.readStockRecovery();
        this.loginForm={email:'',password:''};
        await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
      }catch(err){
@@ -389,6 +395,7 @@ const PosRegister = Vue.defineComponent({
      this.returnRequest++;this.drawerRequest++;this.paymentDrawerRequest++;this.cashPending=null;this.cashNotice='';
      this.drawer=null;this.viewedShift=null;this.drawerHistory=null;this.drawerMovements=null;this.closeShift=null;this.returnQuote=null;this.returnRows=[];
      this.cartReady=false;this.cartScope=null;this.purchasePending=null;
+     this.stockPending=null;this.stockRetryNotice='';this.catalogRequest++;this.catalogRefreshing=false;this.catalogRefreshedAt=0;this.catalogState='loading';
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
      this.settingsRequest++;this.resetSettingsLogo();this.storeProfile=defaultStoreSettings();this.settingsForm=null;
      this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
@@ -430,7 +437,7 @@ const PosRegister = Vue.defineComponent({
        if(stockAlerts){this.inventoryLow=true;this.inventoryStatus='active';}
        await this.refreshInventory(1);return;
      }
-     if(page==='register'){await this.loadCatalog();return;}
+     if(page==='register'){await this.loadCatalog({background:this.catalogState==='ready'});return;}
      if(page==='settings'){await Promise.all([this.loadStoreSettings(true),this.checkBackup()]);return;}
      if(page==='drawer'){this.closeShift=null;this.viewedShift=null;await this.loadDrawer();return;}
      await Promise.all([this.loadListing(1), ...(['products','purchases'].includes(page)?[this.loadProductOptions()]:[]), ...(page==='purchases'?[this.loadPurchaseOptions()]:[])]);
@@ -451,7 +458,12 @@ const PosRegister = Vue.defineComponent({
        if(request===this.stockAlertsRequest){this.stockAlerts=null;this.stockAlertsError=true;}
      }finally{if(request===this.stockAlertsRequest)this.stockAlertsBusy=false;}
    },
-   refreshVisibleStockAlerts(){if(document.visibilityState==='visible')void this.loadStockAlerts();},
+   refreshVisibleStockAlerts(){
+     if(document.visibilityState!=='visible'||!this.user)return;
+     void this.loadStockAlerts();
+     if(this.page==='register'&&!this.viewedOrder&&this.catalogState==='ready'
+        &&!this.catalogRefreshing&&Date.now()-this.catalogRefreshedAt>=250)void this.loadCatalog({background:true});
+   },
    openStockAlerts(){return this.goPage('inventory',true);},
    refreshInventory(page=this.listMeta.page){return Promise.all([this.loadListing(page),this.loadStockAlerts(true)]);},
    async loadStoreSettings(forEdit=false){
@@ -1143,29 +1155,76 @@ const PosRegister = Vue.defineComponent({
    stockFormTypes(item){
      return item.is_active?['opening','adjustment','damage']:['adjustment','damage'];
    },
+   stockKey(){return stockStorageKey+posApiBaseUrl+':'+this.user.email;},
+   readStockRecovery(){
+     if(!this.user)return;
+     try{this.stockPending=JSON.parse(sessionStorage.getItem(this.stockKey())??'null');}
+     catch{this.notify('warning','This browser cannot restore stock submissions.','Inventory recovery unavailable');}
+   },
    startStock(item,type='adjustment'){
+     if(this.stockPending){this.notify('warning','Confirm the previous stock entry before starting another.','Stock entry pending');return;}
      this.inventoryItem=item;this.stockError='';
-     this.stockForm={type,quantity:type==='threshold'?item.low_stock_milli/1000:'',reason:'',requestId:null,value:'',verified:false};
+     this.stockForm={type,quantity:type==='threshold'?item.low_stock_milli/1000:'',reason:'',value:'',verified:false};
      this.openActionDialog('stock');
    },
    async saveStock(){
-     if(this.managementBusy||!this.stockForm)return;
-     const form=this.stockForm, item=this.inventoryItem;
-     const threshold=form.type==='threshold', valuation=form.type==='valuation';
+     if(this.managementBusy||!this.stockForm||this.stockPending)return;
+     const form=this.stockForm,item=this.inventoryItem;
+     if(form.type==='threshold'){
+       this.managementBusy=true;this.stockError='';
+       try{
+         await posRequest('/api/pos/inventory/'+item.id+'/threshold',{method:'PUT',body:{quantity:form.quantity},csrf:this.csrf});
+         this.closeActionDialog(true);
+         this.notify('success','Low-stock threshold saved.','Inventory updated');
+         await this.refreshInventory();
+       }catch(err){if(!(await this.expireSession(err)))this.stockError=err.message;}
+       finally{this.managementBusy=false;}
+       return;
+     }
+     const valuation=form.type==='valuation';
      const value=valuation?parseCash(form.value):null;
      if(valuation&&(value===null||!form.verified))return;
-     this.managementBusy=true;this.stockError='';
+     const request_id=crypto.randomUUID();
+     const attempt={id:item.id,name:item.name,valuation,body:valuation?{
+       request_id,expected_revision:item.cost_revision,total_minor:value,evidence:form.reason,verified:form.verified,
+     }:{request_id,type:form.type,quantity:form.quantity,reason:form.reason}};
+     try{sessionStorage.setItem(this.stockKey(),JSON.stringify(attempt));}
+     catch{this.stockError='This browser cannot save a retry reference. No stock entry was submitted.';return;}
+     this.stockPending=attempt;
+     await this.submitStock();
+   },
+   async submitStock(){
+     if(this.managementBusy||!this.stockPending||!this.user)return;
+     const attempt=this.stockPending,key=this.stockKey(),scope=this.cartScope;
+     const open=this.actionDialog==='stock';
+     this.managementBusy=true;this.stockError='';this.stockRetryNotice='';
      try{
-       if(!threshold)form.requestId??=crypto.randomUUID();
-       const body=threshold?{quantity:form.quantity}:valuation?{
-         request_id:form.requestId,expected_revision:item.cost_revision,total_minor:value,evidence:form.reason,verified:form.verified,
-       }:{request_id:form.requestId,type:form.type,quantity:form.quantity,reason:form.reason};
-       await posRequest('/api/pos/inventory/'+item.id+(threshold?'/threshold':valuation?'/cost-baseline':'/movements'),{method:threshold?'PUT':'POST',body,csrf:this.csrf});
-       this.closeActionDialog(true);
-       this.notify('success',threshold?'Low-stock threshold saved.':valuation?'Current stock value verified. Stock quantity did not change.':'Stock movement recorded for '+item.name+'.','Inventory updated');
-       await this.refreshInventory();
-     }catch(err){if(!(await this.expireSession(err)))this.stockError=err.message;}
-     finally{this.managementBusy=false;}
+       const result=await posRequest('/api/pos/inventory/'+attempt.id+(attempt.valuation?'/cost-baseline':'/movements'),
+         {method:'POST',body:attempt.body,csrf:this.csrf});
+       if(scope!==this.cartScope)return;
+       const delta=Math.round(Number(attempt.body.quantity)*1000)*(attempt.body.type==='damage'?-1:1);
+       if(result?.product_id!==attempt.id||
+           (attempt.valuation?result.type!=='valuation'||result.cost_minor!==attempt.body.total_minor:
+             result.type!==attempt.body.type||result.delta_milli!==delta||result.reason!==attempt.body.reason))
+         throw new Error('The server did not confirm the original stock entry.');
+       this.stockPending=null;
+       try{sessionStorage.removeItem(key);}catch{}
+       if(open)this.closeActionDialog(true);
+       this.notify('success',attempt.valuation?'Current stock value verified. Stock quantity did not change.':'Original stock movement confirmed for '+attempt.name+'.','Inventory updated');
+       if(this.page==='inventory')await this.refreshInventory();
+       else if(this.page==='register'&&!this.viewedOrder)void this.loadCatalog({background:true});
+     }catch(err){
+       if(scope!==this.cartScope||await this.expireSession(err))return;
+       if(err.apiError&&[403,404,409,422].includes(err.status)){
+         this.stockPending=null;
+         try{sessionStorage.removeItem(key);}catch{}
+         if(open)this.stockError=err.message;
+         else this.notify('error',err.message,'Stock entry not posted');
+       }else{
+         this.stockRetryNotice='Save not confirmed. Retry the original entry before recording another stock movement.';
+         if(open)this.stockError=this.stockRetryNotice;
+       }
+     }finally{this.managementBusy=false;}
    },
    showStockHistory(item){
      this.inventoryItem=item;this.stockHistory=[];this.stockHistoryMeta=emptyPage();
@@ -1298,15 +1357,17 @@ const PosRegister = Vue.defineComponent({
      // Persist the immutable request before sending so reload can replay the original operation.
      if(this.workingCart)this.persistCart(this.workingCart);
      this.orderSaving=true;this.orderSaveError='';
+     const recoveryId=this.recoveryKey(attempt);
+     let prepared=false;
      try{
-       const recoveryId=this.recoveryKey(attempt);
        if(recoveryId){
-         const prepared=await this.prepareCheckout(attempt);
-         if(['committed','acknowledged'].includes(prepared.state)){
-           await this.showRecoveredCheckout(prepared,attempt);
+         const state=await this.prepareCheckout(attempt);
+         if(['committed','acknowledged'].includes(state.state)){
+           await this.showRecoveredCheckout(state,attempt);
            return;
          }
-         if(prepared.state!=='pending')throw new Error('Check the previous checkout status before retrying.');
+         if(state.state!=='pending')throw new Error('Check the previous checkout status before retrying.');
+         prepared=true;
        }
        const saved=await posRequest(attempt.path,{method:attempt.method,csrf:this.csrf,body:attempt.body});
        if(!saved?.id||!Array.isArray(saved.lines)||(attempt.finalize&&!saved.finalized_at))throw new Error('The server did not confirm the expected order.');
@@ -1331,22 +1392,62 @@ const PosRegister = Vue.defineComponent({
          }
        }
      }catch(err){
-       this.orderSaving=false;
        if(await this.expireSession(err))return;
-       if([403,404,409,422].includes(err.status)){
-         this.pendingSubmission=null;
-         if(!attempt.edit&&err.status!==409)this.orderRequestId=null;
-         if(this.dialogName==='recover'){
-           this.closeDialog();this.notify('error',err.message,'Order not saved');
-         }else this.orderSaveError=err.message;
+       const rejected=err.apiError&&[403,404,409,422].includes(err.status);
+       if(recoveryId&&rejected){
+         void this.loadCatalog({background:true});
+         try{
+           if(prepared){
+             // Close only under the same backend lock as checkout. If another request
+             // committed first, the endpoint returns the receipt reference instead.
+             const {attempt:state}=await posRequest(checkoutRecoveryPath+'/'+recoveryId,
+               {method:'POST',csrf:this.csrf,body:{action:'close'}});
+             if(state?.id!==recoveryId)throw new Error('The checkout status could not be confirmed.');
+             if(['committed','acknowledged'].includes(state.state)){
+               await this.showRecoveredCheckout(state,attempt);return;
+             }
+             if(state.state!=='closed')throw new Error('The checkout status could not be confirmed.');
+           }else{
+             const {attempt:active}=await posRequest(checkoutRecoveryPath);
+             if(active){
+               this.applyCheckoutStatus(active);
+               this.dialogName='recover';
+               this.orderSaveError=err.message;
+               return;
+             }
+             // The earlier reservation may already be acknowledged. Never start a
+             // second sale without checking the receipt for this exact reference.
+             try{
+               const {attempt:state}=await posRequest(checkoutRecoveryPath+'/'+recoveryId);
+               if(['committed','acknowledged'].includes(state?.state)){
+                 await this.showRecoveredCheckout(state,attempt);return;
+               }
+               if(state?.state!=='closed')throw new Error('The checkout status could not be confirmed.');
+             }catch(checkError){if(checkError.status!==404)throw checkError;}
+           }
+           this.rejectOrderAttempt(attempt,err.message,true);
+         }catch(checkError){
+           if(await this.expireSession(checkError))return;
+           this.keepOrderForRecovery(attempt,err.message);
+         }
+       }else if(!recoveryId&&[403,404,409,422].includes(err.status)){
+         this.rejectOrderAttempt(attempt,err.message,err.status!==409);
        }else{
-         this.dialogName='recover';
-         const detail=[403,404,409,422].includes(err.status)?err.message:err.status?'Server response: HTTP '+err.status+'.':'No usable response from the POS server.';
-         attempt.failure=detail;
-         this.orderSaveError=detail+' Check checkout status before entering the sale again.';
+         this.keepOrderForRecovery(attempt,err.status?'Server response: HTTP '+err.status+'.':'No usable response from the POS server.');
        }
        if(this.workingCart)this.persistCart(this.workingCart);
      }finally{this.orderSaving=false;}
+   },
+   keepOrderForRecovery(attempt,detail){
+     this.dialogName='recover';attempt.failure=detail;
+     this.orderSaveError=detail+' Check checkout status before entering the sale again.';
+   },
+   rejectOrderAttempt(attempt,message,newId){
+     this.pendingSubmission=null;
+     if(!attempt.edit&&newId)this.orderRequestId=null;
+     if(this.dialogName==='recover'){
+       this.orderSaving=false;this.closeDialog();this.notify('error',message,'Order not saved');
+     }else this.orderSaveError=message;
    },
    waitForOrderDialogClose(){
      const d=document.getElementById('dialog');
@@ -1577,12 +1678,14 @@ const PosRegister = Vue.defineComponent({
      const contact=[row.name,row.email||'—',row.phone||'—'];
      return this.page==='suppliers'?[...contact,row.products_count??0,this.reportMoney(row.supplier_balance_minor??0)]:contact;
    },
-   async loadCatalog(){
-     const scope=this.cartScope;
-     this.catalogState='loading';
+   async loadCatalog({background=false}={}){
+     const scope=this.cartScope,request=++this.catalogRequest;
+     const passive=background&&this.catalogState==='ready';
+     this.catalogRefreshing=true;
+     if(!passive)this.catalogState='loading';
      try {
        const result=normalizeCatalog(await posRequest('/api/pos/catalog'));
-       if(scope!==this.cartScope)return;
+       if(scope!==this.cartScope||request!==this.catalogRequest)return;
        this.categories=result.categories;
        this.catalog=result.products;
        const bySku=new Map(this.catalog.map(product=>[product.id,product]));
@@ -1592,10 +1695,12 @@ const PosRegister = Vue.defineComponent({
          if(!line.locked)line.precision=p.precision;
        }
        if(!this.categories.some(c=>c.id===this.category))this.category='all';
-       this.catalogState='ready';
+       this.catalogState='ready';this.catalogRefreshedAt=Date.now();
      } catch (err) {
-       if(scope===this.cartScope&&!(await this.expireSession(err))){this.catalogState='error';this.notify('error',err.message,'Catalog unavailable');}
-     }
+       if(scope===this.cartScope&&request===this.catalogRequest&&!(await this.expireSession(err))&&!passive){
+         this.catalogState='error';this.notify('error',err.message,'Catalog unavailable');
+       }
+     }finally{if(request===this.catalogRequest)this.catalogRefreshing=false;}
    },
    money(cents){return 'Rs. '+format.format(cents/100);},
    quantity(value){return new Intl.NumberFormat('en-PK',{maximumFractionDigits:3}).format(value);},

@@ -75,6 +75,10 @@
   <p role="status">{{cashNotice || 'Confirm the original cash action before making another cash entry.'}}</p>
   <button type="button" class="secondary" :disabled="cashSubmitting" @click="retryCashAction">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
 </section>
+<section v-if="user && stockPending && actionDialog!=='stock'" class="submission-banner" aria-label="Pending stock entry">
+  <p role="status">{{stockRetryNotice || 'Confirm the original inventory entry before recording another.'}}</p>
+  <button type="button" class="secondary" @click="submitStock" :disabled="managementBusy">{{managementBusy?'Checking…':'Retry original stock entry'}}</button>
+</section>
 <section v-if="user && purchasePending" class="submission-banner" aria-label="Pending supplier entry">
   <p role="status">{{purchasePending.kind==='reconciliation'?'Reconciliation not confirmed. Retry the original entry; do not record it as a new payment.':'Posting not confirmed. Retry the original entry. If cash already changed hands, do not pay again.'}}</p>
   <button type="button" class="secondary" :disabled="managementBusy" @click="submitPurchase">{{managementBusy?'Checking…':supplierRetryLabel}}</button>
@@ -931,6 +935,7 @@
         <p v-if="stockError" class="mg-error" role="alert">{{stockError}}</p>
         <p>On hand: <strong>{{quantity(inventoryItem.stock_milli/1000)}} {{inventoryItem.unit.code}}</strong></p>
         <p v-if="stockForm.type!=='valuation' && !inventoryItem.is_active">Archived products can only have stock removed. Reactivate this product to add stock.</p>
+        <fieldset :disabled="managementBusy || Boolean(stockPending)" style="border:0; margin:0; padding:0; min-width:0">
         <template v-if="stockForm.type==='valuation'">
           <p class="pos-modal-description">Enter the verified total acquisition cost of all the stock shown above, not the selling price or per-unit cost. This only applies to future transactions and does not change stock or cash.</p>
           <div class="mg-field-grid stock-form">
@@ -955,9 +960,11 @@
             <input type="text" v-model.trim="stockForm.reason" maxlength="240" required>
           </label>
         </div>
+        </fieldset>
       </div>
-      <footer class="pos-modal-footer"><button type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">Cancel</button>
-        <button type="submit" class="primary" :disabled="managementBusy || (stockForm.type==='valuation' && !stockForm.verified)">{{managementBusy?'Saving…':stockForm.type==='valuation'?'Record verified cost':'Save'}}</button></footer>
+      <footer class="pos-modal-footer"><button type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">{{stockPending?'Close':'Cancel'}}</button>
+        <button v-if="stockPending" type="button" class="primary" @click="submitStock" :disabled="managementBusy">{{managementBusy?'Checking…':'Retry original stock entry'}}</button>
+        <button v-else type="submit" class="primary" :disabled="managementBusy || (stockForm.type==='valuation' && !stockForm.verified)">{{managementBusy?'Saving…':stockForm.type==='valuation'?'Record verified cost':'Save'}}</button></footer>
     </form>
     <template v-else-if="actionDialog==='stock-history'">
       <div class="pos-modal-body">
