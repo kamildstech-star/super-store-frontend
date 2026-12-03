@@ -755,10 +755,12 @@
                   <label :for="'purchase-product-'+line.key">Product</label>
                   <pos-search-select :input-id="'purchase-product-'+line.key" label="Product" :options="purchaseLineOptions(line)" :model-value="line.productId" @update:model-value="choosePurchaseProduct(line,$event)" required :disabled="managementBusy || Boolean(purchasePending) || !purchaseForm.supplier_id"></pos-search-select>
                 </div>
-                <label class="mg-field">Received quantity <span v-if="purchaseProduct(line.productId)">({{purchaseProduct(line.productId).unit.code}})</span>
+                <label class="mg-field">
+                  <span class="purchase-line-label">Received quantity<span v-if="purchaseProduct(line.productId)"> ({{purchaseProduct(line.productId).unit.code}})</span></span>
                   <input type="text" inputmode="decimal" maxlength="14" v-model.trim="line.quantity" required :disabled="!line.productId">
                 </label>
-                <label class="mg-field">Unit cost (PKR)
+                <label class="mg-field">
+                  <span class="purchase-line-label">Unit cost (PKR)</span>
                   <input type="text" inputmode="decimal" maxlength="12" v-model.trim="line.cost" required :disabled="!line.productId" placeholder="0.00">
                 </label>
               </div>
