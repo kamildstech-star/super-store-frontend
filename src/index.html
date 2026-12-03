@@ -70,9 +70,20 @@
   <button type="button" class="secondary" :disabled="orderSaving" @click="openDialog('recover')">Resolve previous save</button>
   <button v-if="page!=='orders'" type="button" class="secondary" :disabled="orderSaving" @click="inspectPendingOrders">View orders</button>
 </section>
+<section v-if="user && !cashRecoveryReady && !cashPending" class="submission-banner" aria-label="Cash recovery unavailable">
+  <p role="status">Cash entry is paused until the POS can check for a previous cash action.</p>
+  <button type="button" class="secondary" @click="loadCashRecovery">Check cash recovery</button>
+</section>
 <section v-if="user && cashPending" class="submission-banner" aria-label="Pending cash action">
   <p role="status">{{cashNotice || 'Confirm the original cash action before making another cash entry.'}}</p>
-  <button type="button" class="secondary" :disabled="cashSubmitting" @click="retryCashAction">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
+  <button v-if="!cashPending.legacy && cashPending.prepared" type="button" class="secondary" :disabled="cashSubmitting" @click="checkCashAction">Check cash action status</button>
+  <button v-if="cashPending.body" type="button" class="secondary" :disabled="cashSubmitting" @click="retryCashAction">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
+  <button v-if="cashPending.prepared && !cashCloseReview" type="button" class="secondary" :disabled="cashSubmitting" @click="cashCloseReview=true">Close without posting…</button>
+  <template v-if="cashCloseReview">
+    <p>Close this reference so it cannot post later? If it was already recorded, its original result will open instead.</p>
+    <button type="button" class="secondary" @click="cashCloseReview=false">Keep pending</button>
+    <button type="button" class="secondary" :disabled="cashSubmitting" @click="closeUnpostedCashAction">Confirm close without posting</button>
+  </template>
 </section>
 <section v-if="user && stockPending && actionDialog!=='stock'" class="submission-banner" aria-label="Pending stock entry">
   <p role="status">{{stockRetryNotice || 'Confirm the original inventory entry before recording another.'}}</p>
@@ -366,7 +377,7 @@
       <p class="report-caption">{{drawerRequiresShift?'Open a shift before taking payments or issuing cash refunds.':'Count the opening float to start tracking the drawer. Previous sales and refunds stay in the Daily Sales Report.'}}</p>
       <form class="cash-form" @submit.prevent="submitDrawer('open')">
         <label class="mg-field">Opening cash (PKR)<input v-model="openingCash" inputmode="decimal" maxlength="18" placeholder="0.00" required></label>
-        <button type="submit" class="primary" :disabled="openingMinor===null || drawerBusy || cashPending">Open drawer</button>
+        <button type="submit" class="primary" :disabled="openingMinor===null || drawerBusy || cashPending || !cashRecoveryReady">Open drawer</button>
       </form>
     </section>
     <template v-else>
@@ -387,7 +398,7 @@
             <label class="mg-field">Direction<select v-model="drawerMove.kind"><option value="in">Cash in</option><option value="out">Cash out</option></select></label>
             <label class="mg-field">Amount (PKR)<input v-model="drawerMove.amount" inputmode="decimal" maxlength="18" placeholder="0.00" required></label>
             <label class="mg-field cash-wide">Reason<input v-model="drawerMove.reason" maxlength="160" placeholder="e.g. Change float" required></label>
-            <button type="submit" class="secondary" :disabled="!movementMinor || !drawerMove.reason.trim() || drawerBusy || cashPending || closeShift">Record movement</button>
+            <button type="submit" class="secondary" :disabled="!movementMinor || !drawerMove.reason.trim() || drawerBusy || cashPending || closeShift || !cashRecoveryReady">Record movement</button>
           </form>
         </section>
         <section class="cash-panel" aria-labelledby="cash-close-heading">
@@ -402,7 +413,7 @@
             <p v-if="countedMinor!==null" class="cash-wide" role="status">Variance (counted minus expected): <strong>{{reportMoney(BigInt(countedMinor)-BigInt(closeShift.expected_minor))}}</strong></p>
             <div class="mg-actions cash-wide">
               <button class="secondary" type="button" @click="closeShift=null" :disabled="cashPending">Cancel</button>
-              <button class="primary" type="submit" :disabled="countedMinor===null || drawerBusy || cashPending">Confirm close</button>
+              <button class="primary" type="submit" :disabled="countedMinor===null || drawerBusy || cashPending || !cashRecoveryReady">Confirm close</button>
             </div>
           </form>
         </section>
@@ -1167,8 +1178,16 @@
       <p v-else-if="returnDrawer?.active" class="report-caption">Refunds will be deducted from cash shift {{recordRef(returnDrawer.active.id)}}.</p>
       <p v-else-if="returnDrawer" class="report-caption">Drawer tracking has not started. This refund will appear in the Daily Sales Report only.</p>
       <div v-if="cashPending" class="cash-panel">
+        <p v-if="cashNotice" role="status">{{cashNotice}}</p>
         <p>Do not hand out cash again until you have confirmed the original refund and checked whether it was already paid.</p>
-        <button type="button" class="secondary" @click="retryCashAction" :disabled="cashSubmitting">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
+        <button v-if="!cashPending.legacy && cashPending.prepared" type="button" class="secondary" :disabled="cashSubmitting" @click="checkCashAction">Check cash action status</button>
+        <button v-if="cashPending.body" type="button" class="secondary" :disabled="cashSubmitting" @click="retryCashAction">{{cashSubmitting?'Checking…':'Retry original cash action'}}</button>
+        <button v-if="cashPending.prepared && !cashCloseReview" type="button" class="secondary" :disabled="cashSubmitting" @click="cashCloseReview=true">Close without posting…</button>
+        <template v-if="cashCloseReview">
+          <p>Close this reference so it cannot post later? If it was already recorded, its original result will open instead.</p>
+          <button type="button" class="secondary" @click="cashCloseReview=false">Keep pending</button>
+          <button type="button" class="secondary" :disabled="cashSubmitting" @click="closeUnpostedCashAction">Confirm close without posting</button>
+        </template>
       </div>
       <template v-else-if="returnQuote">
         <p><strong>Review the cash refund before posting.</strong> This leaves the original sale unchanged.</p>
@@ -1204,7 +1223,7 @@
     <footer class="pos-modal-footer">
       <button type="button" class="secondary" @click="$event.target.closest('dialog').close()">Close</button>
       <button v-if="returnQuote && !cashPending" type="button" class="secondary" @click="returnQuote=null">Back to items</button>
-      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!returnDrawer || (returnRequiresDrawer && !returnDrawer.active)">Record cash refund</button>
+      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!cashRecoveryReady || !returnDrawer || (returnRequiresDrawer && !returnDrawer.active)">Record cash refund</button>
       <button v-else-if="!cashPending && returnRows.some(row=>row.remaining_milli)" type="button" class="primary" @click="previewReturn" :disabled="returnBusy">Review refund</button>
     </footer>
   </div>

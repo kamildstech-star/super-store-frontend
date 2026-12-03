@@ -169,7 +169,15 @@ const requiresDrawer=drawer=>drawer?.requires_open_shift??drawer?.tracking_enabl
 const checkoutRecoveryPath='/api/pos/checkout-recovery';
 const pendingReadPages=new Set(['register','orders','reports']);
 const maxCashMinor=9000000000000000;
-const cashStorageKey='super-store.pos.cash.v1:';
+const cashStorageKey='super-store.pos.cash.v2:'+posApiBaseUrl+':';
+const legacyCashStorageKey='super-store.pos.cash.v1:';
+const cashRecoveryPath='/api/pos/cash-recovery';
+const cashActionPath=(kind,id)=>({
+ refund:'/api/pos/orders/'+id+'/refunds',
+ open:'/api/pos/cash-drawer/open',
+ move:'/api/pos/cash-drawer/'+id+'/movements',
+ close:'/api/pos/cash-drawer/'+id+'/close',
+})[kind];
 const parseCash=value=>{
  const raw=String(value).trim();
  if(!/^\d+(?:\.\d{1,2})?$/.test(raw))return null;
@@ -194,7 +202,7 @@ const PosRegister = Vue.defineComponent({
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
    reportExportOptions,reportExportRequest:0,reportExportBusy:null,
    paymentDrawer:null,paymentDrawerRequest:0,paymentDrawerError:'',
-   cashNotice:'',cashPending:null,cashSubmitting:false,
+   cashNotice:'',cashPending:null,cashSubmitting:false,cashRecoveryReady:false,cashCloseReview:false,
    drawer:null,drawerHistory:null,drawerMovements:null,drawerMovementSession:null,viewedShift:null,drawerBusy:false,drawerRequest:0,
    openingCash:'',drawerMove:{kind:'in',amount:'',reason:''},closeShift:null,countedCash:'',
    returnOrderId:null,returnOrderReference:null,returnOrderBusinessDate:null,returnRows:[],returnHistory:null,returnReason:'',returnError:'',returnQuote:null,returnDrawer:null,returnBusy:false,returnRequest:0,
@@ -228,7 +236,7 @@ const PosRegister = Vue.defineComponent({
    paymentRequiresDrawer(){return requiresDrawer(this.paymentDrawer);},
    returnRequiresDrawer(){return requiresDrawer(this.returnDrawer);},
    drawerRequiresShift(){return requiresDrawer(this.drawer);},
-   canFinalize(){return !this.cashPending&&this.paymentDrawer!==null&&(!this.paymentRequiresDrawer||Boolean(this.paymentDrawer.active))&&this.cashMinor!==null&&this.cashMinor>=this.total;},
+   canFinalize(){return this.cashRecoveryReady&&!this.cashPending&&this.paymentDrawer!==null&&(!this.paymentRequiresDrawer||Boolean(this.paymentDrawer.active))&&this.cashMinor!==null&&this.cashMinor>=this.total;},
    settingsValues(){return this.settingsForm?storeFormValues(this.settingsForm):null;},
    settingsDirty(){return this.settingsValues&&(this.settingsLogoFile||this.settingsLogoRemove||
      Object.keys(this.settingsValues).some(key=>this.settingsValues[key]!==this.storeProfile[key]));},
@@ -362,7 +370,7 @@ const PosRegister = Vue.defineComponent({
        this.readPurchaseRecovery();
        this.readStockRecovery();
        this.authState=this.user?'ready':'guest';
-       if(this.user)await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
+       if(this.user)await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery(),this.loadCashRecovery()]);
      }catch(err){this.authState='unavailable';this.authError=err.message;}
    },
    async login(){
@@ -375,7 +383,7 @@ const PosRegister = Vue.defineComponent({
        this.readPurchaseRecovery();
        this.readStockRecovery();
        this.loginForm={email:'',password:''};
-       await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery()]);
+       await Promise.all([this.loadCatalog(),this.loadStoreSettings(),this.loadStockAlerts(),this.loadCheckoutRecovery(),this.loadCashRecovery()]);
      }catch(err){
        this.loginForm.password='';
        this.authError=err.message;
@@ -398,7 +406,7 @@ const PosRegister = Vue.defineComponent({
      this.clearNotifications();
      this.closeActionDialog(true);
      document.getElementById('return-dialog')?.close();
-     this.returnRequest++;this.drawerRequest++;this.paymentDrawerRequest++;this.cashPending=null;this.cashNotice='';
+     this.returnRequest++;this.drawerRequest++;this.paymentDrawerRequest++;this.cashPending=null;this.cashNotice='';this.cashRecoveryReady=false;this.cashCloseReview=false;
      this.drawer=null;this.viewedShift=null;this.drawerHistory=null;this.drawerMovements=null;this.closeShift=null;this.returnQuote=null;this.returnRows=[];
      this.cartReady=false;this.cartScope=null;this.purchasePending=null;
      this.stockPending=null;this.stockRetryNotice='';this.catalogRequest++;this.catalogRefreshing=false;this.catalogRefreshedAt=0;this.catalogState='loading';
@@ -710,10 +718,30 @@ const PosRegister = Vue.defineComponent({
    readCashRecovery(){
      if(!this.user)return;
      try {
-       const raw=sessionStorage.getItem(cashStorageKey+this.user.email);
-       this.cashPending=raw?JSON.parse(raw):null;
-       if(this.cashPending)this.cashNotice='A cash action is awaiting confirmation. Retry its original submission.';
+       const email=this.user.email;
+       const raw=sessionStorage.getItem(cashStorageKey+email);
+       const legacy=raw?null:sessionStorage.getItem(legacyCashStorageKey+email);
+       this.cashPending=raw?JSON.parse(raw):legacy?{...JSON.parse(legacy),legacy:true}:null;
+       if(this.cashPending)this.cashNotice='A cash action is awaiting confirmation. Check the original reference before entering cash again.';
      }catch{this.notify('warning','This browser cannot restore cash actions in this tab.','Cash recovery unavailable');}
+   },
+   async loadCashRecovery(){
+     const scope=this.cartScope;
+     try{
+       const {attempt}=await posRequest(cashRecoveryPath);
+       if(scope!==this.cartScope)return;
+       if(attempt&&!this.cashPending)this.adoptCashAttempt(attempt);
+       this.cashRecoveryReady=true;
+     }catch{
+       if(scope===this.cartScope)this.cashRecoveryReady=false;
+     }
+   },
+   adoptCashAttempt(attempt){
+     this.cashPending={kind:attempt.kind,targetId:attempt.target_id,id:attempt.id,prepared:true};
+     this.cashCloseReview=false;
+     this.cashNotice=attempt.state==='committed'
+       ?'The previous cash action was recorded. Check its original result before entering cash again.'
+       :'The previous cash action is awaiting confirmation. Check it before entering cash again.';
    },
    async loadPaymentDrawer(){
      const sequence=++this.paymentDrawerRequest;
@@ -750,7 +778,7 @@ const PosRegister = Vue.defineComponent({
      this.closeShift={...this.drawer.active};this.countedCash='';
    },
    submitDrawer(kind){
-     if(this.cashPending||this.pendingSubmission)return;
+     if(!this.cashRecoveryReady||this.cashPending||this.pendingSubmission)return;
      const session=this.drawer?.active?.id;
      let path='/api/pos/cash-drawer/open', body={request_id:crypto.randomUUID()};
      if(kind==='open'){
@@ -768,15 +796,17 @@ const PosRegister = Vue.defineComponent({
        if(body.counted_minor===null)return;
      }
 
-     return this.startCashAction({kind,path,body});
+     return this.startCashAction({kind,path,body,targetId:kind==='open'?null:session});
    },
-   async openReturn(order){
+   async openReturn(order, preserve=false, notice=''){
      if(this.pendingSubmission)return;
      const orderId=order.id;
      this.closeActionDialog(true);
+     const previous=preserve?new Map(this.returnRows.map(row=>[row.line,row])):new Map();
+     const reason=preserve?this.returnReason:'';
      const sequence=++this.returnRequest;
      this.returnOrderId=orderId;this.returnOrderReference=this.orderRef(order);this.returnOrderBusinessDate=order.business_date;this.returnRows=[];this.returnHistory=null;
-     this.returnReason='';this.returnError='';this.returnQuote=null;this.returnDrawer=null;this.returnBusy=true;
+     this.returnReason=reason;this.returnError=notice;this.returnQuote=null;this.returnDrawer=null;this.returnBusy=true;
      await this.$nextTick();
      if(sequence!==this.returnRequest)return;
      const dialog=document.getElementById('return-dialog');
@@ -790,7 +820,11 @@ const PosRegister = Vue.defineComponent({
        if(sequence!==this.returnRequest)return;
        this.returnOrderReference=options.order_reference??this.returnOrderReference;
        this.returnOrderBusinessDate=options.order_business_date??this.returnOrderBusinessDate;
-       this.returnRows=options.lines.map(row=>({...row,quantity:'',restock:false}));
+       this.returnRows=options.lines.map(row=>{
+         const prior=previous.get(row.line);
+         const qty=Math.round(Number(prior?.quantity)*1000);
+         return {...row,quantity:qty>0&&qty<=row.remaining_milli&&qty%row.step_milli===0?prior.quantity:'',restock:!!prior?.restock&&row.can_restock};
+       });
        this.returnHistory=history;this.returnDrawer=status;
      }catch(err){if(sequence===this.returnRequest&&!(await this.expireSession(err)))this.returnError=err.message;}
      finally{if(sequence===this.returnRequest)this.returnBusy=false;}
@@ -830,63 +864,122 @@ const PosRegister = Vue.defineComponent({
      finally{if(sequence===this.returnRequest)this.returnBusy=false;}
    },
    confirmReturn(){
-     if(!this.returnQuote||this.cashPending||this.pendingSubmission||!this.returnDrawer||
+     if(!this.cashRecoveryReady||!this.returnQuote||this.cashPending||this.pendingSubmission||!this.returnDrawer||
         (this.returnRequiresDrawer&&!this.returnDrawer.active))return;
      const quote=this.returnQuote;
      return this.startCashAction({kind:'refund',path:'/api/pos/orders/'+this.returnOrderId+'/refunds',
-       orderId:this.returnOrderId,total:quote.total_minor,body:{request_id:crypto.randomUUID(),quote:quote.quote,
+       targetId:this.returnOrderId,body:{request_id:crypto.randomUUID(),quote:quote.quote,
          reason:quote.reason,lines:quote.submissionLines,cash_session_id:this.returnDrawer.active?.id??null}});
    },
    startCashAction(attempt){
-     if(!this.user||this.cashPending||this.pendingSubmission)return;
+     if(!this.user||!this.cashRecoveryReady||this.cashPending||this.pendingSubmission)return;
+     attempt.id=attempt.body.request_id;
      try{sessionStorage.setItem(cashStorageKey+this.user.email,JSON.stringify(attempt));}
      catch{this.notify('error','This browser cannot save a retry reference. Nothing was submitted.','Cash action not submitted');return;}
      this.cashPending=attempt;
-     return this.retryCashAction();
+     return this.runCashRecovery('submit');
    },
-   async retryCashAction(){
-     const attempt=this.cashPending, actor=this.user?.email;
+   retryCashAction(){return this.runCashRecovery('retry');},
+   checkCashAction(){return this.runCashRecovery('check');},
+   closeUnpostedCashAction(){return this.runCashRecovery('close');},
+   async runCashRecovery(action){
+     const attempt=this.cashPending, actor=this.user?.email, scope=this.cartScope;
      if(!attempt||!actor||this.cashSubmitting)return;
-     this.cashSubmitting=true;this.cashNotice='';
+     this.cashSubmitting=true;this.cashNotice='';this.cashCloseReview=false;
+     const current=()=>this.cartScope===scope&&this.user?.email===actor;
+     const id=attempt.id??attempt.body?.request_id;
+     const target=attempt.targetId??attempt.orderId??(attempt.kind==='open'?null:Number(attempt.path?.split('/')[4]));
+     const path=cashRecoveryPath+'/'+id;
      try{
-       const result=await posRequest(attempt.path,{method:'POST',csrf:this.csrf,body:attempt.body});
-       if(!result?.id||(attempt.kind==='refund'&&(!Array.isArray(result.lines)||result.order_id!==attempt.orderId))||
-          (attempt.kind==='close'&&!result.closed_at))throw new Error('The server did not confirm the original cash action.');
-       if(this.user?.email!==actor)return;
-       this.clearCashAction(actor);
-       if(attempt.kind==='refund'){
-         document.getElementById('return-dialog')?.close();
-         this.notify('success','Refund '+this.refundRef(result.id)+' recorded.','Cash refund recorded');
-         this.openRefundReceipt(result,true);
-         void this.loadStockAlerts(true);
-         if(this.page==='reports')void this.loadListing();
-       }else{
-         this.viewedShift=attempt.kind==='close'?result:null;
-         this.closeShift=null;this.openingCash='';this.countedCash='';this.drawerMove={kind:'in',amount:'',reason:''};
-         this.notify('success',attempt.kind==='open'?'Drawer shift '+this.recordRef(result.id)+' confirmed.':
-           attempt.kind==='close'?'Shift '+this.recordRef(result.id)+' closed. Variance: '+this.reportMoney(result.variance_minor)+'.':
-           'Cash movement '+this.recordRef(result.id)+' recorded.','Cash drawer');
-         if(this.page==='drawer')await this.loadDrawer(1,attempt.kind==='close'?result.id:null);
+       if(attempt.legacy){
+         if(action!=='retry')return;
+         const result=await posRequest(attempt.path,{method:'POST',csrf:this.csrf,body:attempt.body});
+         if(current())await this.finishCashAction(attempt,result,actor);
+         return;
        }
-     }catch(err){
-       if(await this.expireSession(err))return;
-       if([400,403,404,409,422].includes(err.status)){
-         this.clearCashAction(actor);
-         if(attempt.kind==='refund'){this.returnQuote=null;}
-         else if(this.page==='drawer'){
+       let state;
+       if(action==='submit'||(action==='retry'&&attempt.body&&!attempt.prepared)){
+         const prepared=await posRequest(cashRecoveryPath,{method:'POST',csrf:this.csrf,body:{id,kind:attempt.kind,target_id:target}});
+         if(!current())return;
+         state=prepared.attempt;
+         if(state?.id&&state.id!==id){
+           // This local action was never posted. Resolve the server's older action first.
+           this.clearCashAction(actor,attempt);
+           this.adoptCashAttempt(state);
+           return;
+         }
+         if(state?.id!==id)throw new Error('Could not confirm the cash action reference.');
+         attempt.prepared=true;
+         sessionStorage.setItem(cashStorageKey+actor,JSON.stringify(attempt));
+       }else{
+         const data=await posRequest(path,action==='close'?{method:'POST',csrf:this.csrf,body:{action:'close'}}:{});
+         state=data.attempt;
+       }
+       if(!current()||state?.id!==id||state.kind!==attempt.kind)return;
+       if(state.state==='pending'&&attempt.body&&(action==='submit'||action==='retry')){
+         try{
+           const result=await posRequest(cashActionPath(attempt.kind,target),{method:'POST',csrf:this.csrf,body:attempt.body});
+           if(current())await this.finishRecordedCashAction(path,attempt,result,actor,current);
+           return;
+         }catch(error){
+           if(!current()||await this.expireSession(error))return;
+           // Only the server's reference state can settle an uncertain POST.
+           state=(await posRequest(path)).attempt;
+         }
+       }
+       if(!current()||state?.id!==id||state.kind!==attempt.kind)return;
+       if(state.state==='committed'){
+         await this.finishRecordedCashAction(path,attempt,state.result,actor,current);
+       }else if(state.state==='closed'){
+         this.clearCashAction(actor,attempt);
+         const message=state.message??'The previous cash action was closed without posting.';
+         if(attempt.kind==='refund'&&this.returnOrderId===target){
+           await this.openReturn({id:target,reference:this.returnOrderReference,business_date:this.returnOrderBusinessDate},true,message);
+         }else if(this.page==='drawer'){
            this.closeShift=null;this.countedCash='';
            await this.loadDrawer();
          }
-         this.notify('error',err.message,attempt.kind==='refund'?'Refund not recorded':'Cash action not recorded');
+         this.notify('warning',message,attempt.kind==='refund'?'Refund not recorded':'Cash action not recorded');
        }else{
-         this.cashNotice='Not confirmed. Retry the original action before recording it again or handing out cash.';
-         this.returnError=this.cashNotice;
+         this.cashNotice='Not confirmed as recorded. Retry the original action, or close it without posting before entering it again.';
        }
+     }catch(err){
+       if(!current()||await this.expireSession(err))return;
+       this.cashNotice='Could not confirm the original action. Keep its reference and check again before entering another cash action.';
      }finally{this.cashSubmitting=false;}
    },
-   clearCashAction(actor){
-     try{sessionStorage.removeItem(cashStorageKey+actor);}catch{}
+   async finishRecordedCashAction(path,attempt,result,actor,current){
+     this.validateCashResult(attempt,result);
+     const {attempt:state}=await posRequest(path,{method:'POST',csrf:this.csrf,body:{action:'acknowledge'}});
+     if(state?.id!==attempt.id||state.state!=='committed')throw new Error('Could not acknowledge the cash action.');
+     if(current())await this.finishCashAction(attempt,state.result,actor);
+   },
+   validateCashResult(attempt,result){
+     if(!result?.id||(attempt.kind==='refund'&&(!Array.isArray(result.lines)||result.order_id!==(attempt.targetId??attempt.orderId)))||
+        (attempt.kind==='close'&&!result.closed_at))throw new Error('The server did not confirm the original cash action.');
+   },
+   async finishCashAction(attempt,result,actor){
+     this.validateCashResult(attempt,result);
+     this.clearCashAction(actor,attempt);
+     if(attempt.kind==='refund'){
+       document.getElementById('return-dialog')?.close();
+       this.notify('success','Refund '+this.refundRef(result.id)+' recorded.','Cash refund recorded');
+       this.openRefundReceipt(result,true);
+       void this.loadStockAlerts(true);
+       if(this.page==='reports')void this.loadListing();
+     }else{
+       this.viewedShift=attempt.kind==='close'?result:null;
+       this.closeShift=null;this.openingCash='';this.countedCash='';this.drawerMove={kind:'in',amount:'',reason:''};
+       this.notify('success',attempt.kind==='open'?'Drawer shift '+this.recordRef(result.id)+' confirmed.':
+         attempt.kind==='close'?'Shift '+this.recordRef(result.id)+' closed. Variance: '+this.reportMoney(result.variance_minor)+'.':
+         'Cash movement '+this.recordRef(result.id)+' recorded.','Cash drawer');
+       if(this.page==='drawer')await this.loadDrawer(1,attempt.kind==='close'?result.id:null);
+     }
+   },
+   clearCashAction(actor,attempt){
+     try{sessionStorage.removeItem((attempt.legacy?legacyCashStorageKey:cashStorageKey)+actor);}catch{}
      this.cashPending=null;
+     this.cashCloseReview=false;
    },
    refundRef(id){return 'RF-'+String(id).padStart(3,'0');},
    async showRefund(id){
