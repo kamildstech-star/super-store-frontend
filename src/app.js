@@ -126,14 +126,6 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
    if(csrf)headers['X-CSRF-TOKEN']=csrf;
    const response=await fetch(posApiBaseUrl+path,{method,headers,credentials:'include',
      body:body===undefined||multipart?body:JSON.stringify(body),signal:controller.signal});
-   if(response.ok&&format==='sql'){
-     if(!/^application\/sql(?:;|$)/i.test(response.headers.get('content-type')??''))
-       throw new Error('The POS backend did not return a SQL backup.');
-     const blob=await response.blob();
-     if(!blob.size)throw new Error('The POS backend returned an empty SQL file.');
-     const serverName=/filename="?(pos-database-\d{4}-\d{2}-\d{2}-\d{6}-PKT\.sql)"?(?:;|$)/i.exec(response.headers.get('content-disposition')??'')?.[1];
-     return {blob,name:serverName??'pos-database-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'-UTC.sql'};
-   }
    if(response.ok&&format==='csv'){
      if(!/^text\/csv(?:;|$)/i.test(response.headers.get('content-type')??''))
        throw new Error('The POS backend did not return a CSV export.');
@@ -149,10 +141,6 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
        err.duplicatePurchaseId=data.receipt_id;
      }
      err.apiError=typeof data?.message==='string';
-     if(format==='sql'&&response.status===429){
-       const retry=response.headers.get('Retry-After')?.trim()??'';
-       err.retryAfterSeconds=/^\d{1,9}$/.test(retry)?Math.max(1,Number(retry)):60;
-     }
      throw err;
    }
    if(data===null)throw new Error('The POS backend did not return JSON.');
@@ -197,7 +185,6 @@ const PosRegister = Vue.defineComponent({
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
    storeProfile:defaultStoreSettings(),settingsForm:null,settingsBusy:false,settingsError:false,settingsConflict:false,settingsRequest:0,settingsLogoFile:null,settingsLogoLocal:null,settingsLogoRemove:false,settingsLogoInput:0,
-   backupEnabled:null,backupCheckFailed:false,backupBusy:false,backupForm:null,backupResult:null,backupError:'',backupRequest:0,sqlBackupEnabled:null,sqlBackupBusy:false,sqlBackupRequest:0,sqlBackupRetrySeconds:0,sqlBackupRetryTimer:null,
    user:null,authState:'loading',authBusy:false,authError:'',csrf:'',loginForm:{email:'',password:''},
    reportForm:emptyReportFilters(),reportApplied:emptyReportFilters(),report:null,reportKind:'sales',reportPinned:null,
    reportExportOptions,reportExportRequest:0,reportExportBusy:null,
@@ -308,7 +295,6 @@ const PosRegister = Vue.defineComponent({
    this.stockAlertsTimer=setInterval(this.refreshVisibleStockAlerts,stockAlertInterval);
  },
  beforeUnmount(){
-   this.clearSqlBackupRetry();
    this.resetSettingsLogo();
    clearTimeout(this.listTimer);clearTimeout(this.customerLookupTimer);
    window.removeEventListener('keydown',this.keyboard);
@@ -413,9 +399,7 @@ const PosRegister = Vue.defineComponent({
      this.stockAlertsRequest++;this.stockAlerts=null;this.stockAlertsBusy=false;this.stockAlertsError=false;
      this.settingsRequest++;this.resetSettingsLogo();this.storeProfile=defaultStoreSettings();this.settingsForm=null;
      this.settingsBusy=false;this.settingsError=false;this.settingsConflict=false;
-     this.clearSqlBackupRetry();
-     this.sqlBackupRequest++;this.sqlBackupEnabled=null;this.sqlBackupBusy=false;
-     this.backupRequest++;this.backupEnabled=null;this.backupCheckFailed=false;this.backupBusy=false;this.backupForm=null;this.backupResult=null;this.backupError='';document.title='Point of Sale · Register';
+     document.title='Point of Sale · Register';
      this.user=null;this.authState='guest';this.profile=false;this.menu=false;
      this.page='register';this.managementData=emptyManagement();this.managementForm=null;this.managementDelete=null;
      this.authError='';this.catalog=[];this.categories=[allProducts];this.category='all';this.query='';
@@ -443,7 +427,6 @@ const PosRegister = Vue.defineComponent({
      if(this.managementBusy||this.pageBlockedByOrder(page))return;
      if(this.editingOrder&&!this.pendingSubmission){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
-     if(page!=='settings'&&!this.backupBusy&&this.backupForm)this.backupForm.password='';
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
      this.managementForm=null;this.managementDelete=null;this.managementError='';
      this.resetListing();
@@ -452,7 +435,7 @@ const PosRegister = Vue.defineComponent({
        await this.refreshInventory(1);return;
      }
      if(page==='register'){await this.loadCatalog({background:this.catalogState==='ready'});return;}
-     if(page==='settings'){await Promise.all([this.loadStoreSettings(true),this.checkBackup()]);return;}
+     if(page==='settings'){await this.loadStoreSettings(true);return;}
      if(page==='drawer'){this.closeShift=null;this.viewedShift=null;await this.loadDrawer();return;}
      await Promise.all([this.loadListing(1), ...(['products','purchases'].includes(page)?[this.loadProductOptions()]:[]), ...(page==='purchases'?[this.loadPurchaseOptions()]:[])]);
    },
@@ -495,84 +478,6 @@ const PosRegister = Vue.defineComponent({
          this.notify('error',err.message,'Could not load store settings');
        }
      }finally{if(forEdit&&request===this.settingsRequest)this.settingsBusy=false;}
-   },
-   async checkBackup(){
-     const seq=++this.backupRequest;
-     this.backupCheckFailed=false;
-     try{
-       const health=await posRequest('/api/pos/settings/backup');
-       if(seq===this.backupRequest){
-         this.backupEnabled=health.enabled===true;
-         this.sqlBackupEnabled=health.sql_download_enabled===true;
-       }
-     }catch(err){
-       if(seq===this.backupRequest&&!(await this.expireSession(err))){
-         this.backupEnabled=false;this.sqlBackupEnabled=false;this.backupCheckFailed=err.status!==404;
-       }
-     }
-   },
-   clearSqlBackupRetry(){
-     if(this.sqlBackupRetryTimer!==null)clearInterval(this.sqlBackupRetryTimer);
-     this.sqlBackupRetryTimer=null;
-     this.sqlBackupRetrySeconds=0;
-   },
-   waitForSqlBackupRetry(seconds){
-     this.clearSqlBackupRetry();
-     const retryAt=performance.now()+seconds*1000;
-     this.sqlBackupRetrySeconds=seconds;
-     this.sqlBackupRetryTimer=setInterval(()=>{
-       const left=Math.ceil((retryAt-performance.now())/1000);
-       if(left>0)this.sqlBackupRetrySeconds=left;
-       else this.clearSqlBackupRetry();
-     },250);
-   },
-   async downloadSqlBackup(){
-     if(!this.sqlBackupEnabled||this.sqlBackupBusy||this.sqlBackupRetrySeconds||this.backupBusy||!this.user)return;
-     const seq=++this.sqlBackupRequest;
-     this.sqlBackupBusy=true;
-     try{
-       const {blob,name}=await posRequest('/api/pos/settings/backup/sql',{method:'POST',csrf:this.csrf,format:'sql',timeout:165000});
-       if(seq!==this.sqlBackupRequest)return;
-       const url=URL.createObjectURL(blob);
-       const link=document.createElement('a');
-       link.href=url;link.download=name;
-       document.body.appendChild(link);
-       link.click();
-       link.remove();
-       setTimeout(()=>URL.revokeObjectURL(url),30000);
-       this.notify('success','Check your browser downloads. Keep the SQL file private.','Database download started');
-     }catch(err){
-       if(seq===this.sqlBackupRequest&&!(await this.expireSession(err))){
-         if(err.status===429){
-           this.waitForSqlBackupRetry(err.retryAfterSeconds);
-           this.notify('warning','Wait for the countdown on the backup button, then try once.','Backup temporarily paused');
-         }else this.notify('error',err.message,'Could not download database');
-       }
-     }finally{if(seq===this.sqlBackupRequest)this.sqlBackupBusy=false;}
-   },
-   openBackupForm(){
-     this.backupResult=null;this.backupError='';
-     this.backupForm={password:'',confirmed:false,requestId:crypto.randomUUID()};
-     this.$nextTick(()=>document.getElementById('backup-password')?.focus());
-   },
-   async createLocalBackup(){
-     const form=this.backupForm;
-     if(this.backupBusy||this.sqlBackupBusy||!form?.password||!form.confirmed||!this.backupEnabled)return;
-     const actor=this.user?.email;
-     const body={password:form.password,writers_paused:form.confirmed,request_id:form.requestId};
-     form.password='';
-     this.backupBusy=true;this.backupError='';
-     try{
-       const result=await posRequest('/api/pos/settings/backup',{method:'POST',body,csrf:this.csrf,timeout:165000});
-       if(this.user?.email!==actor)return;
-       this.backupResult=result;this.backupForm=null;
-       this.notify('success','Database and product images were saved together.','Backup created');
-     }catch(err){
-       if(this.user?.email===actor&&!(await this.expireSession(err))){
-         this.backupError=err.status?err.message:'Backup completion could not be confirmed. Re-enter your password to retry the same backup.';
-         this.$nextTick(()=>document.getElementById('backup-password')?.focus());
-       }
-     }finally{if(this.user?.email===actor)this.backupBusy=false;}
    },
    storeLogoUrl,
    resetSettingsLogo(){

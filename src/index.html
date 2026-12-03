@@ -178,56 +178,6 @@
       </article>
     </section>
   </div>
-  <section class="settings-card backup-settings" aria-labelledby="backup-heading">
-    <div class="backup-heading">
-      <span class="pos-modal-badge"><pos-icon name="archive"></pos-icon></span>
-      <div><h2 id="backup-heading">Backup &amp; Restore</h2><p class="report-caption">Download the connected POS database or save a full recovery copy.</p></div>
-    </div>
-    <div class="backup-download">
-      <p class="report-caption">Downloads one .sql file to this device. Product image files are not included. Keep the file private.</p>
-      <p v-if="backupCheckFailed" class="report-caption">Could not check backup availability.
-        <button type="button" class="secondary" @click="checkBackup">Retry</button>
-      </p>
-      <p v-else-if="sqlBackupEnabled===null" class="report-caption" role="status">Checking backup availability…</p>
-      <template v-else>
-        <button class="primary" type="button" :disabled="!sqlBackupEnabled || sqlBackupBusy || sqlBackupRetrySeconds > 0 || backupBusy"
-          :aria-busy="sqlBackupBusy" @click="downloadSqlBackup"><pos-icon name="export"></pos-icon>
-          {{sqlBackupBusy?'Preparing SQL backup…':sqlBackupRetrySeconds?'Retry backup in '+sqlBackupRetrySeconds+'s':'Download database backup (.sql)'}}
-        </button>
-        <p v-if="!sqlBackupEnabled" class="report-caption">SQL download requires one-time setup and a localhost connection. See the setup guide below.</p>
-      </template>
-    </div>
-    <div class="backup-options">
-      <section aria-labelledby="local-backup-heading">
-        <h3 id="local-backup-heading">Full recovery copy</h3>
-        <p class="report-caption">Files are saved to your configured private backup folder on the POS computer, not downloaded to the browser.</p>
-        <p v-if="backupCheckFailed || backupEnabled===null" class="report-caption">Full backup availability is not yet confirmed.</p>
-        <p v-else-if="!backupEnabled" class="report-caption">Enable local backup in the backend first, then open POS on localhost.</p>
-        <button v-else-if="!backupForm" class="primary" type="button" @click="openBackupForm" :disabled="sqlBackupBusy"><pos-icon name="archive"></pos-icon> Create backup</button>
-        <form v-else class="backup-form" @submit.prevent="createLocalBackup">
-          <label class="mg-field" for="backup-password">Current POS password
-            <input id="backup-password" type="password" autocomplete="current-password" maxlength="72" v-model="backupForm.password" :disabled="backupBusy" required>
-          </label>
-          <label class="backup-confirm"><input type="checkbox" v-model="backupForm.confirmed" :disabled="backupBusy" required>
-            <span>Billing is paused and no outside jobs are writing to the POS database or product images.</span>
-          </label>
-          <p v-if="backupError" class="mg-error" role="alert">{{backupError}}</p>
-          <div class="mg-actions">
-            <button type="button" class="secondary" @click="backupForm=null; backupError=''" :disabled="backupBusy">Cancel</button>
-            <button type="submit" class="primary" :disabled="backupBusy || sqlBackupBusy || !backupForm.confirmed || !backupForm.password">{{backupBusy?'Creating backup…':'Save backup'}}</button>
-          </div>
-        </form>
-        <p v-if="backupResult" class="backup-result" role="status"><strong>Backup saved</strong><code>{{backupResult.directory}}</code>
-          <small>{{receiptDate(backupResult.saved_at)}} (PKT) · Restore not yet verified.</small>
-        </p>
-      </section>
-      <section aria-labelledby="local-restore-heading">
-        <h3 id="local-restore-heading">Restore and verify</h3>
-        <p class="report-caption">Use an empty test database and separate private image storage. To protect live sales, this screen cannot upload or apply a restore.</p>
-        <a class="secondary backup-guide" href="https://github.com/kamildstech-star/super-store-backend/blob/main/docs/backup-and-restore.md" target="_blank" rel="noopener noreferrer">Open setup &amp; restore guide <pos-icon name="export"></pos-icon></a>
-      </section>
-    </div>
-  </section>
 </main>
 
 <main v-if="user && page==='orders'" class="management-page orders-page">
