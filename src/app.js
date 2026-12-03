@@ -950,6 +950,13 @@ const PosRegister = Vue.defineComponent({
    },
    async finishRecordedCashAction(path,attempt,result,actor,current){
      this.validateCashResult(attempt,result);
+     // Acknowledgement removes the result from the server's active list. Keep
+     // the reference in this tab until its response and original result arrive.
+     try{sessionStorage.setItem(cashStorageKey+actor,JSON.stringify(attempt));}
+     catch{
+       this.cashNotice='This tab cannot save the recovery reference. The recorded action will stay available on the server. Enable browser storage or use another tab to check it.';
+       return;
+     }
      const {attempt:state}=await posRequest(path,{method:'POST',csrf:this.csrf,body:{action:'acknowledge'}});
      if(state?.id!==attempt.id||state.state!=='committed')throw new Error('Could not acknowledge the cash action.');
      if(current())await this.finishCashAction(attempt,state.result,actor);
