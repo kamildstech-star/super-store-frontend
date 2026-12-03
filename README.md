@@ -2,16 +2,92 @@
 
 Odoo-inspired Vue 3 + Tailwind POS. The first page is **Login**; public sign-up is not available. Once signed in, the top bar uses compact, borderless icons with tooltips for pages, profile and **Log out**. Register shortcuts and profile open in dropdown panels; press Escape or click outside to close them. The monitor icon returns to the register.
 
-## Run
+## Project setup (Windows / XAMPP)
 
-Start the matching Laravel backend on `http://127.0.0.1:8000`. Use its README to migrate your MySQL database and create an account with `php artisan pos:create-user you@example.com`. Use Node.js 22.12+ (or 20.19+ on the 20.x line), then run:
+This project has two repositories: [Vue frontend](https://github.com/kamildstech-star/super-store-frontend) and [Laravel backend](https://github.com/kamildstech-star/super-store-backend). Both run locally; the frontend talks to Laravel, and Laravel connects to MySQL.
 
-```sh
+### 1. Check prerequisites and clone
+
+- Git, Composer 2, PHP 8.2+ with Laravel's standard extensions (including `pdo_mysql`, `mbstring`, and `fileinfo`), and Node.js 22.12+ (or 20.19+ on the Node 20 line).
+- Start **MySQL** in the XAMPP Control Panel. A standalone MySQL 8.x server also works for the documented setup. If you use phpMyAdmin through XAMPP, start **Apache** for phpMyAdmin; the POS itself uses Laravel's dev server, not Apache.
+- In PowerShell, check which PHP Composer will use: `where.exe php`, `php -v`, `php --ini`, and `php -m`. If PHP is missing or is the wrong version, put the correct PHP folder on your PATH and reopen PowerShell. Also check `composer --version` and `node -v`.
+
+Run these in the parent folder where you want both projects. Skip cloning a repo you already have.
+
+```powershell
+git clone https://github.com/kamildstech-star/super-store-backend.git
+git clone https://github.com/kamildstech-star/super-store-frontend.git
+```
+
+### 2. Set up Laravel and MySQL (Terminal 1)
+
+For a new setup, create an empty database called `super_store` using phpMyAdmin or your MySQL admin tool. Use a database account with access to that database, including permission to run migrations. A database account is not a POS login.
+
+```powershell
+cd super-store-backend
+composer install
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Only copy `.env.example` if `.env` does not already exist. Open `.env` and set these values to match your MySQL instance:
+
+```dotenv
+APP_ENV=local
+APP_URL=http://127.0.0.1:8000
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=super_store
+DB_USERNAME=your_mysql_user
+DB_PASSWORD="your_mysql_password"
+```
+
+Use your actual XAMPP MySQL port if it is not 3306. Keep `.env` out of Git. On a **new** installation with an empty `APP_KEY`, generate the key once. Do not replace an existing key.
+
+```powershell
+php artisan key:generate
+php artisan config:clear
+php artisan migrate
+php artisan pos:create-user owner@example.com
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Replace `owner@example.com` with your POS account email. Set the name and a password of at least 12 characters and at most 72 bytes when prompted; there is no public registration. Leave this terminal running. Visit `http://127.0.0.1:8000/api/pos/auth/session` to check that Laravel responds with JSON; `"user": null` is normal before login.
+
+**Optional: demo catalog and login.** Only on an empty, disposable local database, run `php artisan db:seed` to add demo categories, units and products. For the optional demo login, set `POS_DEMO_PASSWORD` to a password of at least eight characters in your private `.env`, then run `php artisan config:clear` and `php artisan db:seed --class=PosDemoUserSeeder`. Use `admin@demo.com` and the password you set. This does not reset an existing demo password. Do not seed a live store database. The demo catalog does not include opening stock.
+
+### 3. Start the frontend (Terminal 2)
+
+From the folder that contains both repos:
+
+```powershell
+cd super-store-frontend
 npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:4173`. The dev server builds the app and forwards POS API requests to Laravel on port 8000. Restart it after source changes. Production should serve the built files over HTTPS with the API at the same origin. UI icons use [Remix Icon](https://github.com/Remix-Design/RemixIcon). Most are in `src/vendor/remixicon`; toast icons are bundled locally at build time. No icon CDN is required.
+Open **http://127.0.0.1:4173** and sign in. Keep both terminals running. The dev server builds the frontend and proxies `/api/pos/*` to Laravel at **127.0.0.1:8000**. The default setup does not need a frontend API URL override. Restart `npm run dev` after pulling frontend changes. This setup is for local development, not public hosting.
+
+### 4. Test the first sale
+
+On the disposable database, go to **Inventory** and add opening stock for a test product. Open **Cash drawer** and enter the opening float. In **Register**, add the product and choose **Payment**. Enter the cash received and check the change due before finalizing. Verify the receipt and stock deduction, then look for the finalized order in **Orders** and **Reports**.
+
+### Updating an existing installation
+
+Pull both repositories in their own folders. In the backend, run `composer install`, `php artisan config:clear`, and `php artisan migrate`, then restart Laravel. In the frontend, run `npm ci` and restart `npm run dev`. Keep your existing database, `.env`, and `APP_KEY`. Do not reseed live data or use `migrate:fresh` on an existing database.
+
+### Common setup issues
+
+| Symptom | What to check |
+| --- | --- |
+| `could not find driver` | Check `php --ini` and `php -m`; enable `pdo_mysql` for the PHP CLI you actually use. |
+| MySQL connection refused or access denied | Confirm MySQL is running and that host, port, credentials and database permissions match `.env`. Run `php artisan config:clear` after editing. |
+| `The application environment is []` or the demo seeder refuses to run | In the backend folder, check that the file is named `.env` (not `.env.txt`), set `APP_ENV=local` for the local demo, run `php artisan config:clear`, then check `php artisan env`. |
+| Frontend cannot reach Laravel | Check the JSON session URL above and verify both terminals are running on ports 8000 and 4173. Run `npm run dev` from the frontend folder. |
+| **Cash entry is paused** after pulling | Make sure the running Laravel checkout is up to date, run `php artisan migrate` against the configured database, then restart Laravel and click **Check cash recovery**. |
+| Laravel returns HTTP 500 | Check the first exception in `storage/logs/laravel.log` or the Laravel terminal. Do not post your `.env`, passwords or tokens. |
+
+See the [backend README](https://github.com/kamildstech-star/super-store-backend#readme) for API details and the deployment notes. UI icons use [Remix Icon](https://github.com/Remix-Design/RemixIcon) and are bundled locally; no icon CDN is required.
 
 ## Notifications
 
