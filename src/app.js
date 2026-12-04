@@ -269,6 +269,11 @@ const PosRegister = Vue.defineComponent({
    categoryName(){return this.categories.find(c=>c.id===this.category)?.name??'All products';},
    manage(){return this.manager[this.page];},
    productOptionsReady(){return this.page!=='products'||this.optionsState==='ready';},
+   productOpeningStock(){return this.page==='products'&&!this.managementForm?.id&&this.managementData.product_opening_stock===true;},
+   productOpeningStep(){
+     const unit=this.managementData.units.find(unit=>unit.id===Number(this.managementForm?.unit_id));
+     return [1,0.1,0.01,0.001][unit?.quantity_precision]??0.001;
+   },
    initials(){return this.user?.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()||'U';},
    filtered(){return matchingRegisterProducts(this.catalog,this.query,this.category);},
    activeLine(){return this.lines.find(l=>l.id===this.selected);},
@@ -1592,7 +1597,7 @@ const PosRegister = Vue.defineComponent({
      this.managementForm=row?{...row,
        retailPrice:row.price_minor===undefined?'':((row.retail_price_minor??row.price_minor)/100).toFixed(2),
        salePrice:row.price_minor===undefined?'':(row.price_minor/100).toFixed(2)}:
-       {name:'',internal_code:'',barcode:'',retailPrice:'',salePrice:'',category_id:'',unit_id:'',supplier_id:'',
+       {name:'',internal_code:'',barcode:'',retailPrice:'',salePrice:'',category_id:'',unit_id:'',supplier_id:'',openingQuantity:'',
         is_active:true,slug:'',code:'',quantity_precision:0,email:'',phone:''};
      this.resetProductImage();
      this.openActionDialog('form');
@@ -1651,6 +1656,7 @@ const PosRegister = Vue.defineComponent({
        price_minor:Math.round(Number(form.salePrice)*100),category_id:Number(form.category_id),unit_id:Number(form.unit_id),
        supplier_id:form.supplier_id?Number(form.supplier_id):null,is_active:Boolean(form.is_active),
      });
+     if(this.productOpeningStock&&form.openingQuantity!=='')body.opening_quantity=form.openingQuantity;
      if(resource==='categories'&&!form.id)body.slug=form.slug.trim().toLowerCase();
      if(resource==='units'){body.quantity_precision=Number(form.quantity_precision);if(!form.id)body.code=form.code.trim().toLowerCase();}
      if(['suppliers','customers'].includes(resource)){body.email=form.email?.trim()||null;body.phone=form.phone?.trim()||null;}
