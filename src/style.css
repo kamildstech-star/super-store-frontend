@@ -98,6 +98,17 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .topbar .icon-button:hover,.topbar .profile-toggle:hover,.topbar [aria-expanded=true],
 .action-icon:hover,.icon-button:hover,.clear-search:hover{background:var(--plum-pale);color:var(--plum-dark)}
 .topbar .pos-logout:hover{background:#fff0f2;color:#8b2839}
+/* Color the filled top-bar glyphs without changing other icons or hit targets. */
+.topbar button[data-key-target]>.remix-icon{width:22px;height:22px;flex:none;color:var(--top-icon-ink,currentColor)}
+.topbar .pos-nav-button[aria-current=page]{background:#eee5ef}
+.topbar [data-top-page="register"],.topbar .icon-button,.topbar [data-top-page="settings"]{--top-icon-ink:#704498}
+.topbar [data-top-page="orders"],.topbar [data-top-page="reports"]{--top-icon-ink:#2c56a4}
+.topbar [data-top-page="inventory"],.topbar [data-top-page="units"]{--top-icon-ink:#116d68}
+.topbar [data-top-page="purchases"],.topbar [data-top-page="suppliers"],.topbar .stock-alert-button{--top-icon-ink:#955418}
+.topbar [data-top-page="drawer"],.topbar .new-order{--top-icon-ink:#246d4a}
+.topbar [data-top-page="products"],.topbar [data-top-page="customers"],.topbar .profile-toggle{--top-icon-ink:#4c4da0}
+.topbar [data-top-page="categories"],.topbar .pos-logout{--top-icon-ink:#a23958}
+@media(max-width:650px){.topbar button[data-key-target]>.remix-icon{width:20px;height:20px}}
 .pos-dropdown{top:calc(100% + 7px);width:min(242px, calc(100vw - 28px));padding:7px;border:1px solid var(--border);border-radius:12px;background:white;box-shadow:0 12px 32px #36223b25}
 .pos-dropdown-label{display:block;padding:6px 9px;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.075em;text-transform:uppercase}
 .pos-dropdown button{display:flex;align-items:center;gap:9px;min-height:37px;border:0;border-radius:7px;padding:8px 9px;font-size:13px;font-weight:620}

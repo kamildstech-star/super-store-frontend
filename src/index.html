@@ -33,15 +33,15 @@
   </div>
   <nav class="top-pages" aria-label="POS pages">
     <button v-for="item in pages" :key="item.id" data-key-target class="pos-nav-button" type="button"
-      :title="item.label" :aria-label="item.label" :aria-current="page===item.id?'page':undefined"
+      :data-top-page="item.id" :title="item.label" :aria-label="item.label" :aria-current="page===item.id?'page':undefined"
       :disabled="managementBusy || pageBlockedByOrder(item.id)" @click="goPage(item.id)">
-      <pos-icon :name="item.icon || item.id"></pos-icon>
+      <pos-icon :name="(item.icon || item.id) + 'Filled'"></pos-icon>
     </button>
   </nav>
   <div v-if="!pendingSubmission" class="top-actions">
-    <button v-if="page==='register' && !viewedOrder && !editingOrder" data-key-target class="new-order" @click="newOrder" aria-label="New order" title="New order"><pos-icon name="add"></pos-icon></button>
+    <button v-if="page==='register' && !viewedOrder && !editingOrder" data-key-target class="new-order" @click="newOrder" aria-label="New order" title="New order"><pos-icon name="addFilled"></pos-icon></button>
     <div v-if="page==='register' && !viewedOrder && !editingOrder" class="menu-wrap" data-header-popover="menu">
-      <button data-key-target class="icon-button" type="button" aria-label="Register menu" title="Register menu" aria-controls="register-dropdown" :aria-expanded="menu" @click="menu=!menu; profile=false"><pos-icon name="menu"></pos-icon></button>
+      <button data-key-target class="icon-button" type="button" aria-label="Register menu" title="Register menu" aria-controls="register-dropdown" :aria-expanded="menu" @click="menu=!menu; profile=false"><pos-icon name="menuFilled"></pos-icon></button>
       <div id="register-dropdown" v-show="menu" class="menu-panel pos-dropdown" role="group" aria-label="Register shortcuts">
         <span class="pos-dropdown-label">Register shortcuts</span>
         <button type="button" @click="newOrder"><pos-icon name="add"></pos-icon> New empty order</button>
@@ -50,19 +50,19 @@
     </div>
     <button type="button" data-key-target class="pos-nav-button stock-alert-button" :class="{'stock-alert-active':stockAlerts?.alert_count}"
       :aria-label="stockAlertSummary" :title="stockAlertSummary" @click="openStockAlerts" :disabled="managementBusy">
-      <pos-icon name="stockAlert"></pos-icon>
+      <pos-icon name="stockAlertFilled"></pos-icon>
       <span v-if="stockAlerts?.alert_count" aria-hidden="true" class="stock-alert-count" :class="{'stock-alert-empty':stockAlerts.out_of_stock_count}">
         {{stockAlerts.alert_count>99?'99+':stockAlerts.alert_count}}
       </span>
     </button>
     <div class="menu-wrap" data-header-popover="profile">
-      <button data-key-target class="avatar profile-toggle" type="button" aria-controls="profile-dropdown" aria-label="Profile" title="Profile" :aria-expanded="profile" @click="profile=!profile; menu=false"><pos-icon name="user"></pos-icon></button>
+      <button data-key-target class="avatar profile-toggle" type="button" aria-controls="profile-dropdown" aria-label="Profile" title="Profile" :aria-expanded="profile" @click="profile=!profile; menu=false"><pos-icon name="userFilled"></pos-icon></button>
       <div id="profile-dropdown" v-show="profile" class="menu-panel pos-dropdown profile-menu" role="group" aria-label="Signed-in profile">
         <span class="pos-dropdown-label">{{storeProfile.name}}</span>
         <span class="profile-details"><strong>{{user.name}}</strong><small>{{user.email}}</small></span>
       </div>
     </div>
-    <button data-key-target class="pos-nav-button pos-logout" type="button" aria-label="Log out" title="Log out" @click="logout" :disabled="authBusy || managementBusy"><pos-icon name="logout"></pos-icon></button>
+    <button data-key-target class="pos-nav-button pos-logout" type="button" aria-label="Log out" title="Log out" @click="logout" :disabled="authBusy || managementBusy"><pos-icon name="logoutFilled"></pos-icon></button>
   </div>
 </header>
 <section v-if="user && pendingSubmission" class="submission-banner" aria-label="Pending order submission">
