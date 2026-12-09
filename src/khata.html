@@ -178,6 +178,7 @@
     <footer class="pos-modal-footer">
       <button v-if="khataBillError" type="button" class="secondary" @click="viewKhataBill(khataBill)"><pos-icon name="refresh"></pos-icon> Retry</button>
       <button type="button" class="secondary" @click="closeKhataBill">Close</button>
+      <button v-if="khataBillOrder" type="button" class="primary" @click="openReceipt(khataBillOrder);closeKhataBill()"><pos-icon name="orders"></pos-icon> Open receipt</button>
     </footer>
   </div>
 </dialog>
@@ -245,25 +246,30 @@
 
 <dialog id="khata-receipt-dialog" class="receipt-dialog" :data-receipt-width="activeReceiptWidth" aria-labelledby="khata-receipt-heading" @close="khataReceipt=null">
   <template v-if="khataReceipt">
-    <article class="receipt-paper receipt-layout">
+    <article class="receipt-paper receipt-layout" :lang="activeReceiptLanguage" :dir="receiptDirection(activeReceiptLanguage)">
       <header class="receipt-heading">
         <img v-if="storeLogoUrl(storeProfile.logo_url)" class="receipt-logo" :src="storeLogoUrl(storeProfile.logo_url)" alt="" @error="$event.target.hidden=true">
         <h2 id="khata-receipt-heading">{{storeProfile.name}}</h2>
         <p v-if="storeProfile.address" class="receipt-store-address">{{storeProfile.address}}</p>
-        <p v-if="storeProfile.phone">Tel: {{storeProfile.phone}}</p>
-        <p class="receipt-document-label">Khata payment receipt {{khataEntryReference(khataReceipt.entry)}}</p>
-        <p v-if="khataReceipt.reversed"><strong>Reversed entry</strong></p>
+        <p v-if="storeProfile.phone">{{receiptLabel(activeReceiptLanguage,'tel')}} <bdi dir="ltr">{{storeProfile.phone}}</bdi></p>
+        <p class="receipt-document-label">{{receiptLabel(activeReceiptLanguage,'khataReceipt')}} <bdi dir="ltr">{{khataEntryReference(khataReceipt.entry)}}</bdi></p>
+        <p v-if="khataReceipt.reversed"><strong>{{receiptLabel(activeReceiptLanguage,'reversed')}}</strong></p>
       </header>
       <dl class="receipt-facts receipt-totals">
-        <div class="receipt-date"><dt>Date</dt><dd>{{receiptPrintDate(khataReceipt.entry.created_at)}}</dd></div>
-        <div><dt>Customer</dt><dd>{{khataReceipt.customer.name}}</dd></div>
-        <div><dt><strong>Cash collected</strong></dt><dd><strong>{{khataMagnitude(khataReceipt.entry.amount_minor)}}</strong></dd></div>
-        <div v-if="khataReceipt.entry.reference"><dt>Reference</dt><dd>{{khataReceipt.entry.reference}}</dd></div>
+        <div class="receipt-date"><dt>{{receiptLabel(activeReceiptLanguage,'date')}}</dt><dd><bdi dir="ltr">{{receiptPrintDate(khataReceipt.entry.created_at)}}</bdi></dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'customer')}}</dt><dd><bdi>{{khataReceipt.customer.name}}</bdi></dd></div>
+        <div><dt><strong>{{receiptLabel(activeReceiptLanguage,'cashCollected')}}</strong></dt><dd><strong>{{khataMagnitude(khataReceipt.entry.amount_minor)}}</strong></dd></div>
+        <div v-if="khataReceipt.entry.reference"><dt>{{receiptLabel(activeReceiptLanguage,'reference')}}</dt><dd><bdi>{{khataReceipt.entry.reference}}</bdi></dd></div>
       </dl>
       <p v-if="storeProfile.receipt_footer" class="receipt-store-footer">{{storeProfile.receipt_footer}}</p>
     </article>
     <footer class="receipt-actions">
-      <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper in the print dialog.</p>
+      <label class="receipt-language-control" for="khata-receipt-language">Receipt language
+        <select id="khata-receipt-language" :value="activeReceiptLanguage" @change="receiptLanguageOverride=$event.target.value">
+          <option value="en">English</option><option value="ur" lang="ur">اردو (Urdu)</option>
+        </select>
+      </label>
+      <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper, or select Save as PDF to share.</p>
       <button type="button" class="secondary" @click="closeKhataReceipt">Close receipt</button>
       <button type="button" class="primary" @click="printKhataReceipt" autofocus><pos-icon name="orders"></pos-icon> Print receipt</button>
     </footer>

@@ -400,3 +400,12 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 @media(prefers-reduced-motion:reduce){.settings-switch-track,.settings-switch-track::after{transition:none}}
 
 #dialog .dialog-body:has(#checkout-picker-overlays){position:relative}
+
+.receipt-language-control{flex-basis:100%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px}
+.receipt-language-control select{border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--ink);padding:5px 8px}
+.receipt-paper[lang="ur"]{font-family:"Noto Naskh Arabic",Tahoma,"Segoe UI",Arial,sans-serif;line-height:1.55}
+.receipt-paper[dir="rtl"] .receipt-facts dd{text-align:end}
+.receipt-paper[dir="rtl"] .receipt-items th,.receipt-paper[dir="rtl"] .receipt-items td{text-align:start}
+.receipt-paper[dir="rtl"] .receipt-items td:first-child{padding-right:0;padding-inline-end:8px}
+.receipt-paper[dir="rtl"] .receipt-items th:last-child,.receipt-paper[dir="rtl"] .receipt-items td:last-child{text-align:end}
+.receipt-paper[dir="rtl"] .receipt-items td:last-child,.receipt-paper[dir="rtl"] .receipt-totals dd{direction:ltr;text-align:left;unicode-bidi:isolate}

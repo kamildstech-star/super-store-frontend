@@ -146,6 +146,12 @@
           </fieldset>
           <small id="receipt-width-help">Sets the POS layout. Choose the same paper size in your printer settings.</small>
         </div>
+        <label class="mg-field">Receipt language
+          <select v-model="settingsForm.receipt_language" aria-describedby="receipt-language-help">
+            <option value="en">English</option><option value="ur" lang="ur">اردو (Urdu)</option>
+          </select>
+          <small id="receipt-language-help">Default for bills and receipts. You can choose a different language before printing an individual receipt.</small>
+        </label>
         <div class="mg-field settings-full">
           <h3>POS modules</h3>
           <label class="settings-switch">
@@ -173,23 +179,23 @@
     <section class="settings-card settings-preview" aria-labelledby="settings-preview-title">
       <h2 id="settings-preview-title">Receipt preview</h2>
       <p class="report-caption">{{settingsValues.receipt_width_mm}} mm layout preview. Save to apply the new details.</p>
-      <article class="receipt-paper receipt-layout settings-receipt-paper" :data-receipt-width="settingsValues.receipt_width_mm">
+      <article class="receipt-paper receipt-layout settings-receipt-paper" :data-receipt-width="settingsValues.receipt_width_mm" :lang="settingsValues.receipt_language" :dir="receiptDirection(settingsValues.receipt_language)">
         <header class="receipt-heading">
           <img v-if="settingsLogoUrl" :key="settingsLogoUrl" class="receipt-logo" :src="settingsLogoUrl" alt="" @error="$event.target.hidden=true">
           <h3>{{settingsValues.name || 'Store name'}}</h3>
           <p v-if="settingsValues.address" class="receipt-store-address">{{settingsValues.address}}</p>
-          <p v-if="settingsValues.phone">Tel: {{settingsValues.phone}}</p>
-          <p class="receipt-document-label">Sample sales receipt</p>
+          <p v-if="settingsValues.phone">{{receiptLabel(settingsValues.receipt_language,'tel')}} <bdi dir="ltr">{{settingsValues.phone}}</bdi></p>
+          <p class="receipt-document-label">{{receiptLabel(settingsValues.receipt_language,'sample')}}</p>
         </header>
         <dl class="receipt-facts">
-          <div class="receipt-date"><dt>Date</dt><dd>27/11/2026 4:10 PM</dd></div>
-          <div><dt>Customer</dt><dd></dd></div>
+          <div class="receipt-date"><dt>{{receiptLabel(settingsValues.receipt_language,'date')}}</dt><dd><bdi dir="ltr">27/11/2026 4:10 PM</bdi></dd></div>
+          <div><dt>{{receiptLabel(settingsValues.receipt_language,'customer')}}</dt><dd></dd></div>
         </dl>
         <table class="receipt-items">
-          <thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead>
-          <tbody><tr><td><strong>Basmati Rice</strong><small>1.25 kg × Rs. 200.00</small></td><td>Rs. 250.00</td></tr></tbody>
+          <thead><tr><th scope="col">{{receiptLabel(settingsValues.receipt_language,'item')}}</th><th scope="col">{{receiptLabel(settingsValues.receipt_language,'amount')}}</th></tr></thead>
+          <tbody><tr><td><strong>Basmati Rice</strong><small><bdi dir="ltr">1.25 kg × Rs. 200.00</bdi></small></td><td>Rs. 250.00</td></tr></tbody>
         </table>
-        <dl class="receipt-facts receipt-totals"><div><dt><strong>Total</strong></dt><dd><strong>Rs. 250.00</strong></dd></div></dl>
+        <dl class="receipt-facts receipt-totals"><div><dt><strong>{{receiptLabel(settingsValues.receipt_language,'total')}}</strong></dt><dd><strong>Rs. 250.00</strong></dd></div></dl>
         <p v-if="settingsValues.receipt_footer" class="receipt-store-footer">{{settingsValues.receipt_footer}}</p>
       </article>
     </section>
@@ -1230,73 +1236,78 @@
 </dialog>
 <dialog id="receipt-dialog" class="receipt-dialog" :data-receipt-width="activeReceiptWidth" aria-labelledby="receipt-heading" @close="receiptClosed">
   <template v-if="receiptOrder">
-    <article v-if="receiptOrder.refund" class="receipt-paper receipt-layout">
+    <article v-if="receiptOrder.refund" class="receipt-paper receipt-layout" :lang="activeReceiptLanguage" :dir="receiptDirection(activeReceiptLanguage)">
       <header class="receipt-heading">
         <img v-if="storeLogoUrl(receiptBrand.logo_url)" :key="receiptBrand.logo_url" class="receipt-logo" :src="storeLogoUrl(receiptBrand.logo_url)" alt="" @error="$event.target.hidden=true">
         <h2 id="receipt-heading">{{receiptBrand.name}}</h2>
         <p v-if="receiptBrand.address" class="receipt-store-address">{{receiptBrand.address}}</p>
-        <p v-if="receiptBrand.phone">Tel: {{receiptBrand.phone}}</p>
-        <p class="receipt-document-label">Refund receipt {{refundRef(receiptOrder.refund.id)}}</p>
+        <p v-if="receiptBrand.phone">{{receiptLabel(activeReceiptLanguage,'tel')}} <bdi dir="ltr">{{receiptBrand.phone}}</bdi></p>
+        <p class="receipt-document-label">{{receiptLabel(activeReceiptLanguage,'refundReceipt')}} <bdi dir="ltr">{{refundRef(receiptOrder.refund.id)}}</bdi></p>
       </header>
       <dl class="receipt-facts">
-        <div><dt>Original sale</dt><dd>{{receiptOrder.refund.order_reference ?? recordRef(receiptOrder.refund.order_id)}}</dd></div>
-        <div v-if="receiptOrder.refund.order_business_date"><dt>Order day</dt><dd>{{receiptOrder.refund.order_business_date}}</dd></div>
-        <div class="receipt-date"><dt>Date</dt><dd>{{receiptPrintDate(receiptOrder.refund.posted_at)}}</dd></div>
-        <div><dt>Reason</dt><dd>{{receiptOrder.refund.reason}}</dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'originalSale')}}</dt><dd><bdi dir="ltr">{{receiptOrder.refund.order_reference ?? recordRef(receiptOrder.refund.order_id)}}</bdi></dd></div>
+        <div v-if="receiptOrder.refund.order_business_date"><dt>{{receiptLabel(activeReceiptLanguage,'orderDay')}}</dt><dd><bdi dir="ltr">{{receiptOrder.refund.order_business_date}}</bdi></dd></div>
+        <div class="receipt-date"><dt>{{receiptLabel(activeReceiptLanguage,'date')}}</dt><dd><bdi dir="ltr">{{receiptPrintDate(receiptOrder.refund.posted_at)}}</bdi></dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'reason')}}</dt><dd><bdi>{{receiptOrder.refund.reason}}</bdi></dd></div>
       </dl>
       <table class="receipt-items">
-        <thead><tr><th scope="col">Returned item</th><th scope="col">Refund</th></tr></thead>
+        <thead><tr><th scope="col">{{receiptLabel(activeReceiptLanguage,'returnedItem')}}</th><th scope="col">{{receiptLabel(activeReceiptLanguage,'refund')}}</th></tr></thead>
         <tbody><tr v-for="line in receiptOrder.refund.lines" :key="line.line">
-          <td><strong>{{line.name}}</strong><small>{{quantity(line.qty_milli/1000)}} {{line.unit}} · {{line.restock?'Restocked':'Not restocked'}}</small></td>
+          <td><strong>{{line.name}}</strong><small><bdi dir="ltr">{{quantity(line.qty_milli/1000)}} {{line.unit}}</bdi> · {{receiptLabel(activeReceiptLanguage,line.restock?'restocked':'notRestocked')}}</small></td>
           <td>{{reportMoney(line.amount_minor)}}</td>
         </tr></tbody>
       </table>
       <dl class="receipt-facts receipt-totals">
-        <div><dt><strong>Refund total</strong></dt><dd><strong>{{reportMoney(receiptOrder.refund.total_minor)}}</strong></dd></div>
-        <div v-if="Number(receiptOrder.refund.credit_reduction_minor)>0"><dt>Udhar reduced</dt><dd>{{reportMoney(receiptOrder.refund.credit_reduction_minor)}}</dd></div>
-        <div><dt>Cash refund</dt><dd>{{reportMoney(receiptOrder.refund.cash_refund_minor??receiptOrder.refund.total_minor)}}</dd></div>
+        <div><dt><strong>{{receiptLabel(activeReceiptLanguage,'refundTotal')}}</strong></dt><dd><strong>{{reportMoney(receiptOrder.refund.total_minor)}}</strong></dd></div>
+        <div v-if="Number(receiptOrder.refund.credit_reduction_minor)>0"><dt>{{receiptLabel(activeReceiptLanguage,'udharReduced')}}</dt><dd>{{reportMoney(receiptOrder.refund.credit_reduction_minor)}}</dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'cashRefund')}}</dt><dd>{{reportMoney(receiptOrder.refund.cash_refund_minor??receiptOrder.refund.total_minor)}}</dd></div>
       </dl>
       <p v-if="receiptBrand.receipt_footer" class="receipt-store-footer">{{receiptBrand.receipt_footer}}</p>
     </article>
-    <article v-else class="receipt-paper receipt-layout">
+    <article v-else class="receipt-paper receipt-layout" :lang="activeReceiptLanguage" :dir="receiptDirection(activeReceiptLanguage)">
       <header class="receipt-heading">
         <img v-if="storeLogoUrl(receiptBrand.logo_url)" :key="receiptBrand.logo_url" class="receipt-logo" :src="storeLogoUrl(receiptBrand.logo_url)" alt="" @error="$event.target.hidden=true">
         <h2 id="receipt-heading">{{receiptBrand.name}}</h2>
         <p v-if="receiptBrand.address" class="receipt-store-address">{{receiptBrand.address}}</p>
-        <p v-if="receiptBrand.phone">Tel: {{receiptBrand.phone}}</p>
-        <p class="receipt-document-label">Sales receipt {{orderRef(receiptOrder)}}</p>
+        <p v-if="receiptBrand.phone">{{receiptLabel(activeReceiptLanguage,'tel')}} <bdi dir="ltr">{{receiptBrand.phone}}</bdi></p>
+        <p class="receipt-document-label">{{receiptLabel(activeReceiptLanguage,'sales')}} <bdi dir="ltr">{{orderRef(receiptOrder)}}</bdi></p>
       </header>
       <dl class="receipt-facts">
-        <div v-if="receiptOrder.business_date"><dt>Order day</dt><dd>{{receiptOrder.business_date}}</dd></div>
-        <div class="receipt-date"><dt>Date</dt><dd>{{receiptPrintDate(receiptOrder.finalized_at)}}</dd></div>
-        <div><dt>Customer</dt><dd>{{receiptOrder.customer ?? ''}}</dd></div>
+        <div v-if="receiptOrder.business_date"><dt>{{receiptLabel(activeReceiptLanguage,'orderDay')}}</dt><dd><bdi dir="ltr">{{receiptOrder.business_date}}</bdi></dd></div>
+        <div class="receipt-date"><dt>{{receiptLabel(activeReceiptLanguage,'date')}}</dt><dd><bdi dir="ltr">{{receiptPrintDate(receiptOrder.finalized_at)}}</bdi></dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'customer')}}</dt><dd><bdi>{{receiptOrder.customer ?? ''}}</bdi></dd></div>
       </dl>
       <table class="receipt-items">
-        <thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead>
+        <thead><tr><th scope="col">{{receiptLabel(activeReceiptLanguage,'item')}}</th><th scope="col">{{receiptLabel(activeReceiptLanguage,'amount')}}</th></tr></thead>
         <tbody><tr v-for="line in receiptOrder.lines" :key="line.sku">
-          <td><strong>{{line.name}}</strong><small>{{quantity(line.qty)}} {{line.unit}} × {{money(line.price_minor)}}<template v-if="line.discount"> · {{line.discount}}% off</template></small></td>
+          <td><strong>{{line.name}}</strong><small><bdi dir="ltr">{{quantity(line.qty)}} {{line.unit}} × {{money(line.price_minor)}}</bdi><template v-if="line.discount"> · <bdi dir="ltr">{{line.discount}}%</bdi> {{receiptLabel(activeReceiptLanguage,'discount')}}</template></small></td>
           <td>{{money(line.total_minor)}}</td>
         </tr></tbody>
       </table>
       <dl class="receipt-facts receipt-totals">
-        <div><dt><strong>Total</strong></dt><dd><strong>{{money(receiptOrder.total_minor)}}</strong></dd></div>
-        <div><dt>Payment</dt><dd>{{paymentMethods[receiptOrder.payment_method]}}</dd></div>
+        <div><dt><strong>{{receiptLabel(activeReceiptLanguage,'total')}}</strong></dt><dd><strong>{{money(receiptOrder.total_minor)}}</strong></dd></div>
+        <div><dt>{{receiptLabel(activeReceiptLanguage,'payment')}}</dt><dd>{{receiptPaymentLabel(activeReceiptLanguage,receiptOrder.payment_method,receiptOrder.cash_paid_minor)}}</dd></div>
         <template v-if="receiptOrder.payment_method==='credit'">
-          <div><dt>Cash received</dt><dd>{{money(receiptOrder.cash_paid_minor)}}</dd></div>
-          <div><dt>Udhar at sale</dt><dd>{{money(receiptOrder.credit_minor)}}</dd></div>
-          <div v-if="receiptOrder.credit_due_date"><dt>Due date</dt><dd>{{receiptOrder.credit_due_date}}</dd></div>
+          <div><dt>{{receiptLabel(activeReceiptLanguage,'cashReceived')}}</dt><dd>{{money(receiptOrder.cash_paid_minor)}}</dd></div>
+          <div><dt>{{receiptLabel(activeReceiptLanguage,'udharAtSale')}}</dt><dd>{{money(receiptOrder.credit_minor)}}</dd></div>
+          <div v-if="receiptOrder.credit_due_date"><dt>{{receiptLabel(activeReceiptLanguage,'dueDate')}}</dt><dd><bdi dir="ltr">{{receiptOrder.credit_due_date}}</bdi></dd></div>
         </template>
         <template v-if="receiptOrder.payment_method==='cash' && receiptOrder.cash_received_minor!=null">
-          <div><dt>Cash received</dt><dd>{{money(receiptOrder.cash_received_minor)}}</dd></div>
-          <div><dt>Change</dt><dd>{{money(receiptOrder.change_minor)}}</dd></div>
+          <div><dt>{{receiptLabel(activeReceiptLanguage,'cashReceived')}}</dt><dd>{{money(receiptOrder.cash_received_minor)}}</dd></div>
+          <div><dt>{{receiptLabel(activeReceiptLanguage,'change')}}</dt><dd>{{money(receiptOrder.change_minor)}}</dd></div>
         </template>
       </dl>
-      <p v-if="receiptOrder.payment_method==='cash' && receiptOrder.cash_received_minor==null" class="receipt-legacy">Original cash received and change were not recorded.</p>
+      <p v-if="receiptOrder.payment_method==='cash' && receiptOrder.cash_received_minor==null" class="receipt-legacy">{{receiptLabel(activeReceiptLanguage,'legacy')}}</p>
       <p v-if="receiptBrand.receipt_footer" class="receipt-store-footer">{{receiptBrand.receipt_footer}}</p>
     </article>
     <p v-if="receiptOrder.payoutReminder && Number(receiptOrder.refund?.cash_refund_minor??receiptOrder.refund?.total_minor)>0" class="receipt-payout">Check whether cash was already handed over before paying this refund.</p>
     <footer class="receipt-actions">
-      <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper in the print dialog.</p>
+      <label class="receipt-language-control" for="sales-receipt-language">Receipt language
+        <select id="sales-receipt-language" :value="activeReceiptLanguage" @change="receiptLanguageOverride=$event.target.value">
+          <option value="en">English</option><option value="ur" lang="ur">اردو (Urdu)</option>
+        </select>
+      </label>
+      <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper, or select Save as PDF to share.</p>
       <button type="button" class="secondary" @click="closeReceipt">Close receipt</button>
       <button type="button" class="primary" @click="printReceipt" autofocus><pos-icon name="orders"></pos-icon> Print receipt</button>
     </footer>

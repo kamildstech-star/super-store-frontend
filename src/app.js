@@ -8,6 +8,7 @@ import { arrowKeys, directionalTarget, focusableControls, keepsNativeArrows } fr
 import { matchingRegisterProducts } from './register-product-search.mjs';
 import './toast.css';
 import { createKhataMixin } from './khata.mjs';
+import { receiptLanguage, receiptDirection, receiptLabel, receiptPaymentLabel } from './receipt-language.mjs';
 
 const posApiBaseUrl = __POS_API_BASE_URL__;
 const allProducts = {id:'all', name:'All products', icon:'grid', color:'#87657f'};
@@ -101,11 +102,11 @@ const decimalMinor=(value,places)=>{
 };
 const defaultStore=()=>({name:'Super Store',address:null,phone:null,receipt_footer:null,logo_url:null});
 const receiptWidth=value=>Number(value)===58?58:80;
-const defaultStoreSettings=()=>({...defaultStore(),receipt_width_mm:80,khata_enabled:false});
+const defaultStoreSettings=()=>({...defaultStore(),receipt_width_mm:80,receipt_language:'en',khata_enabled:false});
 const storeFormValues=form=>({
  name:form.name.trim(),address:form.address?.trim()||null,phone:form.phone?.trim()||null,
  receipt_footer:form.receipt_footer?.trim()||null,receipt_width_mm:receiptWidth(form.receipt_width_mm),
- khata_enabled:form.khata_enabled===true,
+ receipt_language:receiptLanguage(form.receipt_language),khata_enabled:form.khata_enabled===true,
 });
 const stockAlertInterval=60000;
 const emptyManagement=()=>({categories:[],units:[],suppliers:[]});
@@ -206,7 +207,7 @@ const PosRegister = Vue.defineComponent({
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',stockPending:null,stockRetryNotice:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
    stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
-   checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
+   checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptLanguageOverride:null,receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
    orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',catalogRequest:0,catalogRefreshing:false,catalogRefreshedAt:0,category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
@@ -246,6 +247,9 @@ const PosRegister = Vue.defineComponent({
      return count?'Stock alerts: '+count+(count===1?' product needs':' products need')+' replenishment, '+empty+' out of stock':'Stock alerts: no active products need replenishment';
    },
    activeReceiptWidth(){return receiptWidth(this.storeProfile.receipt_width_mm);},
+   activeReceiptLanguage(){
+     return receiptLanguage(this.receiptLanguageOverride??this.storeProfile.receipt_language);
+   },
    receiptBrand(){return (this.receiptOrder?.refund??this.receiptOrder)?.receipt_store??defaultStore();},
    purchaseLookup(){return new Map(this.purchaseOptions.map(product=>[String(product.id),product]));},
    purchaseRankedOptions(){
@@ -299,6 +303,8 @@ const PosRegister = Vue.defineComponent({
    displayedTotal(){return this.viewedOrder?.total_minor ?? this.total;}
  },
  watch:{
+   receiptOrder(){this.receiptLanguageOverride=null;},
+   khataReceipt(){this.receiptLanguageOverride=null;},
    workingCart(snapshot){if(snapshot!==null)this.persistCart(snapshot);},
    khataEnabled(enabled){
      if(enabled)return;
@@ -509,6 +515,7 @@ const PosRegister = Vue.defineComponent({
      }finally{if(forEdit&&request===this.settingsRequest)this.settingsBusy=false;}
    },
    storeLogoUrl,
+   receiptDirection,receiptLabel,receiptPaymentLabel,
    resetSettingsLogo(){
      if(this.settingsLogoLocal)URL.revokeObjectURL(this.settingsLogoLocal);
      this.settingsLogoLocal=null;this.settingsLogoFile=null;this.settingsLogoRemove=false;this.settingsLogoInput++;
