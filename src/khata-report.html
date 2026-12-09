@@ -1,0 +1,12 @@
+<section v-if="report.khata" class="report-methods" aria-labelledby="report-khata-heading">
+  <h2 id="report-khata-heading">Cash and Udhar Khata</h2>
+  <dl class="report-payments">
+    <div><dt>Cash kept at checkout</dt><dd>{{reportMoney(report.khata.cash_at_checkout_minor)}}</dd></div>
+    <div><dt>New udhar from sales</dt><dd>{{reportMoney(report.khata.new_credit_minor)}}</dd></div>
+    <div><dt>Cash refunded</dt><dd>{{reportMoney(report.khata.cash_refunds_minor)}}</dd></div>
+    <div><dt>Udhar reduced by returns</dt><dd>{{reportMoney(report.khata.credit_reductions_minor)}}</dd></div>
+    <div><dt>Cash collected on udhar, net of reversals</dt><dd>{{reportMoney(report.khata.collections_minor)}}</dd></div>
+    <div><dt>Outstanding now (all customers)</dt><dd>{{reportMoney(report.khata.outstanding_minor)}}</dd></div>
+  </dl>
+  <p class="report-caption">All amounts above use the selected posting dates except current outstanding. Khata collections are not sales. Drawer Closing includes collections in Cash in and cash collection reversals in Cash out.</p>
+</section>

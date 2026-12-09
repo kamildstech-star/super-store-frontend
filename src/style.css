@@ -102,6 +102,7 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .topbar button[data-key-target]>.remix-icon{width:22px;height:22px;flex:none;color:var(--top-icon-ink,currentColor)}
 .topbar .pos-nav-button[aria-current=page]{background:#eee5ef}
 .topbar [data-top-page="register"],.topbar .icon-button,.topbar [data-top-page="settings"]{--top-icon-ink:#704498}
+.topbar [data-top-page="khata"]{--top-icon-ink:#71508a}
 .topbar [data-top-page="orders"],.topbar [data-top-page="reports"]{--top-icon-ink:#2c56a4}
 .topbar [data-top-page="inventory"],.topbar [data-top-page="units"]{--top-icon-ink:#116d68}
 .topbar [data-top-page="purchases"],.topbar [data-top-page="suppliers"],.topbar .stock-alert-button{--top-icon-ink:#955418}

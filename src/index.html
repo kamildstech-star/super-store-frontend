@@ -201,7 +201,7 @@
               :aria-label="'View order '+orderRef(order)" :title="'View order '+orderRef(order)"><pos-icon name="view"></pos-icon></button>
             <button v-if="order.finalized_at" type="button" class="secondary action-icon" @click.stop="showOrder(order.id,false,false,true)"
               :aria-label="'Receipt for order '+orderRef(order)" title="Receipt"><pos-icon name="orders"></pos-icon></button>
-            <button v-if="!pendingSubmission && order.finalized_at && order.payment_method==='cash'" type="button" class="secondary action-icon" @click.stop="openReturn(order)"
+            <button v-if="!pendingSubmission && order.finalized_at && ['cash','credit'].includes(order.payment_method)" type="button" class="secondary action-icon" @click.stop="openReturn(order)"
               :aria-label="'Returns for order '+orderRef(order)" title="Returns"><pos-icon name="back"></pos-icon></button>
             <button v-if="!pendingSubmission && !order.finalized_at" type="button" class="secondary action-icon" @click.stop="showOrder(order.id,false,true)"
               :aria-label="'Edit order '+orderRef(order)" :title="'Edit order '+orderRef(order)"><pos-icon name="edit"></pos-icon></button>
@@ -253,6 +253,7 @@
       <div><dt>Refunds</dt><dd>{{report.summary.refunds_minor == null ? 'Not tracked' : reportMoney(report.summary.refunds_minor)}}</dd></div>
       <div><dt>Net sales after refunds</dt><dd>{{report.summary.net_sales_minor == null ? 'Not available' : reportMoney(report.summary.net_sales_minor)}}</dd></div>
     </dl>
+    <!-- POS_KHATA_REPORT -->
     <section v-if="report.margin" class="report-methods" aria-labelledby="report-margin-heading">
       <h2 id="report-margin-heading">Gross margin <span v-if="!report.margin.complete" class="stock-badge stock-low">Partial</span></h2>
       <p class="report-caption" v-if="!report.margin.complete">This is not a store-wide margin for the period. {{report.margin.unresolved_events}} sale/refund transactions contain unknown costs. Net revenue excluded: {{reportMoney(report.margin.unresolved_net_revenue_minor)}}.</p>
@@ -264,14 +265,14 @@
       <p class="report-caption">Uses stock cost at checkout. Resellable returns reverse the original cost; non-restocked refunds reduce revenue only. Operating expenses and damage adjustments are not included.</p>
     </section>
     <section class="report-methods" aria-labelledby="report-methods-heading">
-      <h2 id="report-methods-heading">Sale payments before refunds</h2>
+      <h2 id="report-methods-heading">Sales by checkout type</h2>
       <dl v-if="report.payments.length" class="report-payments">
         <div v-for="payment in report.payments" :key="payment.method">
           <dt>{{methodLabel(payment.method)}} <small>· {{payment.order_count}} {{payment.order_count===1?'order':'orders'}}</small></dt>
           <dd>{{reportMoney(payment.total_minor)}}</dd>
         </div>
       </dl>
-      <p v-else class="report-caption">No payments in this selection.</p>
+      <p v-else class="report-caption">No sales in this selection.</p>
     </section>
     <div class="mg-actions report-event-switch" aria-label="Report detail">
       <button type="button" :class="reportKind==='sales'?'primary':'secondary'" :aria-pressed="reportKind==='sales'" @click="setReportKind('sales')">Sales ({{report.summary.order_count}})</button>
@@ -284,7 +285,7 @@
           <tr v-for="order in listRows" :key="order.id">
             <td><button type="button" class="order-ref-link" @click="showOrder(order.id,true)">{{orderRef(order)}}</button><small v-if="order.business_date" class="cash-subline">{{order.business_date}}</small></td>
             <td>{{receiptDate(order.finalized_at)}}</td><td>{{order.cashier||'Not recorded'}}</td><td>{{order.customer||'Walk-in'}}</td>
-            <td>{{order.line_count}}</td><td>{{methodLabel(order.payment_method)}}</td><td>{{reportMoney(order.total_minor)}}</td>
+            <td>{{order.line_count}}</td><td>{{methodLabel(order.payment_method)}}<small v-if="Number(order.credit_minor)>0" class="cash-subline">Cash: {{reportMoney(order.cash_paid_minor)}} · Udhar: {{reportMoney(order.credit_minor)}}</small></td><td>{{reportMoney(order.total_minor)}}</td>
             <td class="mg-row-tools">
               <button type="button" class="secondary action-icon" @click="showOrder(order.id,true)"
                 :aria-label="'View order '+orderRef(order)" title="View order"><pos-icon name="view"></pos-icon></button>
@@ -299,12 +300,12 @@
     </section>
     <section v-else class="mg-list" aria-label="Posted refunds">
       <div class="mg-table-wrap"><table class="mg-table">
-        <thead><tr><th scope="col">Refund</th><th scope="col">Original sale</th><th scope="col">Posted (PKT)</th><th scope="col">Refund cashier</th><th scope="col">Cash refund</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Refund</th><th scope="col">Original sale</th><th scope="col">Posted (PKT)</th><th scope="col">Refund cashier</th><th scope="col">Refund total</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           <tr v-for="row in listRows" :key="row.id">
             <td><button type="button" class="order-ref-link" @click="showRefund(row.id)">{{refundRef(row.id)}}</button></td>
             <td><button type="button" class="order-ref-link" @click="showOrder(row.order_id,true)">{{row.order_reference ?? recordRef(row.order_id)}}</button><small v-if="row.order_business_date" class="cash-subline">{{row.order_business_date}}</small></td>
-            <td>{{receiptDate(row.posted_at)}}</td><td>{{row.cashier}}</td><td>{{reportMoney(row.total_minor)}}</td>
+            <td>{{receiptDate(row.posted_at)}}</td><td>{{row.cashier}}</td><td>{{reportMoney(row.total_minor)}}<small v-if="Number(row.credit_reduction_minor)>0" class="cash-subline">Cash: {{reportMoney(row.cash_refund_minor)}} · Udhar reduced: {{reportMoney(row.credit_reduction_minor)}}</small></td>
             <td><button type="button" class="secondary action-icon" @click="showRefund(row.id)" :aria-label="'Receipt for '+refundRef(row.id)" title="Refund receipt"><pos-icon name="orders"></pos-icon></button></td>
           </tr>
           <tr v-if="!listRows.length"><td colspan="6">No refunds match these filters.</td></tr>
@@ -343,7 +344,7 @@
       <div class="drawer-panels">
         <section class="cash-panel" aria-labelledby="cash-movement-heading">
           <h2 id="cash-movement-heading">Record cash movement</h2>
-          <p class="report-caption">For cash added or removed outside a sale or refund.</p>
+          <p class="report-caption">For cash added or removed outside a sale or return. Record Khata collections in Udhar Khata; do not add them here again.</p>
           <form class="cash-form" @submit.prevent="submitDrawer('move')">
             <label class="mg-field">Direction<select v-model="drawerMove.kind"><option value="in">Cash in</option><option value="out">Cash out</option></select></label>
             <label class="mg-field">Amount (PKR)<input v-model="drawerMove.amount" inputmode="decimal" maxlength="18" placeholder="0.00" required></label>
@@ -375,7 +376,7 @@
         <thead><tr><th scope="col">Date (PKT)</th><th scope="col">Direction</th><th scope="col">Amount</th><th scope="col">Reason</th><th scope="col">Cashier</th></tr></thead>
         <tbody>
           <tr v-for="row in drawerMovements.data" :key="row.id"><td>{{receiptDate(row.posted_at)}}</td><td>{{row.kind==='in'?'Cash in':'Cash out'}}</td><td>{{reportMoney(row.amount_minor)}}</td><td>{{row.reason}}</td><td>{{row.actor}}</td></tr>
-          <tr v-if="!drawerMovements.data.length"><td colspan="5">No manual cash movements in this shift.</td></tr>
+          <tr v-if="!drawerMovements.data.length"><td colspan="5">No separate cash movements in this shift.</td></tr>
         </tbody>
       </table></div>
       <div v-if="drawerMovements.last_page>1" class="cash-pager">
@@ -598,7 +599,7 @@
       <div class="mg-actions">
         <button type="button" class="secondary" @click="goPage('orders')"><pos-icon name="back"></pos-icon> Back to orders</button>
         <button v-if="viewedOrder.finalized_at" type="button" class="secondary" @click="openReceipt(viewedOrder)"><pos-icon name="orders"></pos-icon> Receipt</button>
-        <button v-if="viewedOrder.finalized_at && viewedOrder.payment_method==='cash'" type="button" class="secondary" @click="openReturn(viewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
+        <button v-if="viewedOrder.finalized_at && ['cash','credit'].includes(viewedOrder.payment_method)" type="button" class="secondary" @click="openReturn(viewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
         <button type="button" class="primary" @click="goPage('register')"><pos-icon name="register"></pos-icon> Return to current sale</button>
       </div>
     </div>
@@ -1037,7 +1038,7 @@
       <footer class="pos-modal-footer">
         <button type="button" class="secondary" data-start-focus @click="closeActionDialog()">Close</button>
         <button v-if="previewError" type="button" class="secondary" @click="showOrder(previewOrderId,true)"><pos-icon name="refresh"></pos-icon> Retry</button>
-        <button v-if="!pendingSubmission && previewedOrder?.finalized_at && previewedOrder.payment_method==='cash'" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
+        <button v-if="!pendingSubmission && previewedOrder?.finalized_at && pre['cash','credit'].includes(viewedOrder.payment_method)" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
         <button v-if="previewedOrder && !pendingSubmission" type="button" class="primary" @click="openSavedOrder(previewedOrder)"><pos-icon name="register"></pos-icon> Open in sale screen</button>
       </footer>
     </template>
@@ -1059,7 +1060,7 @@
     <template v-if="dialogName==='recover' && pendingSubmission">
       <p>{{pendingSubmission.remoteOnly ? 'This checkout was started in another tab or login session. Check for its original receipt before taking payment again.' : 'The server may have saved this order. No retry will create a second sale for this attempt.'}}</p>
       <div v-if="!pendingSubmission.remoteOnly" class="payment-preview"><span>{{pendingSubmission.finalize ? 'Finalize · '+paymentMethods[pendingSubmission.body.payment_method] : 'Save draft'}}</span><strong>{{money(pendingSubmission.total)}}</strong></div>
-      <p v-if="pendingSubmission.body?.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}} · Expected change: {{money(pendingSubmission.body.cash_received_minor - pendingSubmission.total)}}</p>
+      <p v-if="pendingSubmission.body?.cash_received_minor!=null">Cash received: {{money(pendingSubmission.body.cash_received_minor)}} · {{pendingSubmission.body.payment_method==='credit'?'Udhar: '+money(pendingSubmission.total-pendingSubmission.body.cash_received_minor):'Expected change: '+money(pendingSubmission.body.cash_received_minor-pendingSubmission.total)}}</p>
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
       <div class="dialog-buttons">
         <button type="button" @click="closeDialog" :disabled="orderSaving">Back</button>
@@ -1077,21 +1078,35 @@
       <div class="dialog-buttons"><button type="button" @click="closeDialog" :disabled="orderSaving">Back</button><button type="button" class="primary" @click="saveOrder(false)" :disabled="orderSaving">{{orderSaving?'Parking…':'Park order'}}</button></div>
     </template>
     <template v-if="dialogName==='payment' || dialogName==='update'">
-      <p>Save a draft without changing stock, or record the cash received and finalize the sale.</p>
+      <p>Save a draft without changing stock, or finalize as Cash, Udhar or Cash + Udhar.</p>
       <div class="payment-preview"><span>{{saleOrderRef?'Order '+saleOrderRef:'New order'}} · {{lines.length}} {{lines.length===1?'line':'lines'}}</span><strong>{{money(total)}}</strong></div>
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
+      <label class="mg-field">Payment type
+        <select v-model="checkoutPayment" @change="cashReceived=''" :disabled="orderSaving">
+          <option value="cash">Cash</option><option value="udhar">Udhar</option><option value="split">Cash + Udhar</option>
+        </select>
+      </label>
+      <template v-if="creditCheckout">
+        <p v-if="customerId" class="report-caption">Customer: <strong>{{customer}}</strong></p>
+        <p v-else class="mg-error" role="status">Choose a saved customer on the register before finalizing Udhar.</p>
+        <label class="mg-field">Due date (optional)<input type="date" v-model="creditDueDate" :disabled="orderSaving"></label>
+      </template>
       <p v-if="paymentDrawerError" class="mg-error" role="alert">{{paymentDrawerError}} <button type="button" class="secondary" @click="loadPaymentDrawer">Retry drawer check</button></p>
       <p v-else-if="!paymentDrawer" class="report-caption" role="status">Checking cash drawer…</p>
-      <p v-else-if="paymentRequiresDrawer && !paymentDrawer.active" class="mg-error">Cash drawer is closed. Open a shift from the Cash drawer menu to finalize a sale.</p>
+      <p v-else-if="paymentRequiresDrawer && !paymentDrawer.active" class="mg-error">Cash drawer is closed. Open a shift from the Cash drawer menu before taking cash.</p>
       <p v-else-if="paymentDrawer.active" class="report-caption">Cash shift {{recordRef(paymentDrawer.active.id)}}</p>
       <p v-if="cashPending" class="mg-error">Resolve the previous cash action before finalizing.</p>
-      <div class="cash-tender">
+      <p v-if="khataPending" class="mg-error">Resolve the pending entry in Udhar Khata first.</p>
+      <p v-if="checkoutPayment==='udhar'" class="payment-preview"><span>Udhar</span><strong>{{money(total)}}</strong></p>
+      <div v-else class="cash-tender">
         <label class="mg-field" for="cash-received">Cash received (PKR)
           <input id="cash-received" autofocus v-model="cashReceived" inputmode="decimal" maxlength="18" placeholder="0.00" :disabled="orderSaving" aria-describedby="cash-feedback">
         </label>
-        <button type="button" class="secondary" @click="cashReceived=(total/100).toFixed(2)" :disabled="orderSaving">Exact amount</button>
+        <button v-if="!creditCheckout" type="button" class="secondary" @click="cashReceived=(total/100).toFixed(2)" :disabled="orderSaving">Exact amount</button>
         <p id="cash-feedback" role="status">
-          <template v-if="cashMinor!==null && cashMinor>=total">Change due: <strong>{{money(cashMinor-total)}}</strong></template>
+          <template v-if="creditCheckout && cashMinor>0 && cashMinor<total">Udhar: <strong>{{money(total-cashMinor)}}</strong></template>
+          <template v-else-if="creditCheckout && cashMinor!==null">Enter a cash portion greater than zero and less than the bill total.</template>
+          <template v-else-if="cashMinor!==null && cashMinor>=total">Change due: <strong>{{money(cashMinor-total)}}</strong></template>
           <template v-else-if="cashMinor!==null">Still due: <strong>{{money(total-cashMinor)}}</strong></template>
           <template v-else-if="cashReceived">Enter a valid amount with up to two decimal places.</template>
         </p>
@@ -1123,6 +1138,7 @@
     </template>
   </div>
 </dialog>
+<!-- POS_KHATA_PAGE -->
 <dialog id="return-dialog" class="pos-modal return-modal" aria-labelledby="return-heading" @close="returnRequest++;returnOrderId=null;returnQuote=null">
   <div v-if="returnOrderId" class="pos-modal-shell">
     <header class="pos-modal-header">
@@ -1131,8 +1147,8 @@
     <div class="pos-modal-body">
       <p v-if="returnError" class="mg-error" role="alert">{{returnError}}</p>
       <p v-if="returnBusy" role="status">Checking return…</p>
-      <p v-if="returnDrawer && returnRequiresDrawer && !returnDrawer.active" class="mg-error">Open a cash shift before recording a refund.</p>
-      <p v-else-if="returnDrawer?.active" class="report-caption">Refunds will be deducted from cash shift {{recordRef(returnDrawer.active.id)}}.</p>
+      <p v-if="returnDrawer && returnRequiresDrawer && !returnDrawer.active" class="mg-error">Open a cash shift before paying a cash refund.</p>
+      <p v-else-if="returnDrawer?.active" class="report-caption">The cash portion will be deducted from cash shift {{recordRef(returnDrawer.active.id)}}.</p>
       <p v-else-if="returnDrawer" class="report-caption">Drawer tracking has not started. This refund will appear in the Daily Sales Report only.</p>
       <div v-if="cashPending" class="cash-panel">
         <p v-if="cashNotice" role="status">{{cashNotice}}</p>
@@ -1147,13 +1163,15 @@
         </template>
       </div>
       <template v-else-if="returnQuote">
-        <p><strong>Review the cash refund before posting.</strong> This leaves the original sale unchanged.</p>
+        <p><strong>Review the return before posting.</strong> This leaves the original sale unchanged.</p>
         <ul class="return-quote-lines" aria-label="Refund line breakdown">
           <li v-for="line in returnQuote.lines" :key="line.line"><span>{{line.name}} · {{quantity(line.qty_milli/1000)}} {{line.unit}} · {{line.restock?'Restock':'No restock'}}</span><strong>{{reportMoney(line.amount_minor)}}</strong></li>
         </ul>
-        <div class="payment-preview"><span>Cash refund</span><strong>{{reportMoney(returnQuote.total_minor)}}</strong></div>
+        <div class="payment-preview"><span>Refund total</span><strong>{{reportMoney(returnQuote.total_minor)}}</strong></div>
+        <p v-if="Number(returnQuote.credit_reduction_minor)>0"><strong>Udhar reduced:</strong> {{reportMoney(returnQuote.credit_reduction_minor)}}</p>
+        <p><strong>Cash to return:</strong> {{reportMoney(returnQuote.cash_refund_minor??returnQuote.total_minor)}}</p>
         <p class="report-caption">Reason: {{returnQuote.reason}}</p>
-        <p class="report-caption">Record the refund first. Hand over cash only once, after the refund receipt confirms it.</p>
+        <p v-if="Number(returnQuote.cash_refund_minor??returnQuote.total_minor)>0" class="report-caption">Hand over only the cash amount, once the receipt confirms it.</p>
       </template>
       <template v-else-if="returnRows.some(row=>row.remaining_milli)">
         <p class="report-caption">Choose what came back. Restock only items that can be resold.</p>
@@ -1180,7 +1198,7 @@
     <footer class="pos-modal-footer">
       <button type="button" class="secondary" @click="$event.target.closest('dialog').close()">Close</button>
       <button v-if="returnQuote && !cashPending" type="button" class="secondary" @click="returnQuote=null">Back to items</button>
-      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!cashRecoveryReady || !returnDrawer || (returnRequiresDrawer && !returnDrawer.active)">Record cash refund</button>
+      <button v-if="returnQuote && !cashPending" type="button" class="primary" @click="confirmReturn" :disabled="!cashRecoveryReady || khataPending || khataWriteBusy || !returnDrawer || (returnRequiresDrawer && !returnDrawer.active)">Record return</button>
       <button v-else-if="!cashPending && returnRows.some(row=>row.remaining_milli)" type="button" class="primary" @click="previewReturn" :disabled="returnBusy">Review refund</button>
     </footer>
   </div>
@@ -1208,7 +1226,11 @@
           <td>{{reportMoney(line.amount_minor)}}</td>
         </tr></tbody>
       </table>
-      <dl class="receipt-facts receipt-totals"><div><dt><strong>Cash refund</strong></dt><dd><strong>{{reportMoney(receiptOrder.refund.total_minor)}}</strong></dd></div></dl>
+      <dl class="receipt-facts receipt-totals">
+        <div><dt><strong>Refund total</strong></dt><dd><strong>{{reportMoney(receiptOrder.refund.total_minor)}}</strong></dd></div>
+        <div v-if="Number(receiptOrder.refund.credit_reduction_minor)>0"><dt>Udhar reduced</dt><dd>{{reportMoney(receiptOrder.refund.credit_reduction_minor)}}</dd></div>
+        <div><dt>Cash refund</dt><dd>{{reportMoney(receiptOrder.refund.cash_refund_minor??receiptOrder.refund.total_minor)}}</dd></div>
+      </dl>
       <p v-if="receiptBrand.receipt_footer" class="receipt-store-footer">{{receiptBrand.receipt_footer}}</p>
     </article>
     <article v-else class="receipt-paper receipt-layout">
@@ -1234,6 +1256,11 @@
       <dl class="receipt-facts receipt-totals">
         <div><dt><strong>Total</strong></dt><dd><strong>{{money(receiptOrder.total_minor)}}</strong></dd></div>
         <div><dt>Payment</dt><dd>{{paymentMethods[receiptOrder.payment_method]}}</dd></div>
+        <template v-if="receiptOrder.payment_method==='credit'">
+          <div><dt>Cash received</dt><dd>{{money(receiptOrder.cash_paid_minor)}}</dd></div>
+          <div><dt>Udhar at sale</dt><dd>{{money(receiptOrder.credit_minor)}}</dd></div>
+          <div v-if="receiptOrder.credit_due_date"><dt>Due date</dt><dd>{{receiptOrder.credit_due_date}}</dd></div>
+        </template>
         <template v-if="receiptOrder.payment_method==='cash' && receiptOrder.cash_received_minor!=null">
           <div><dt>Cash received</dt><dd>{{money(receiptOrder.cash_received_minor)}}</dd></div>
           <div><dt>Change</dt><dd>{{money(receiptOrder.change_minor)}}</dd></div>
@@ -1242,7 +1269,7 @@
       <p v-if="receiptOrder.payment_method==='cash' && receiptOrder.cash_received_minor==null" class="receipt-legacy">Original cash received and change were not recorded.</p>
       <p v-if="receiptBrand.receipt_footer" class="receipt-store-footer">{{receiptBrand.receipt_footer}}</p>
     </article>
-    <p v-if="receiptOrder.payoutReminder" class="receipt-payout">Check whether cash was already handed over before paying this refund.</p>
+    <p v-if="receiptOrder.payoutReminder && Number(receiptOrder.refund?.cash_refund_minor??receiptOrder.refund?.total_minor)>0" class="receipt-payout">Check whether cash was already handed over before paying this refund.</p>
     <footer class="receipt-actions">
       <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper in the print dialog.</p>
       <button type="button" class="secondary" @click="closeReceipt">Close receipt</button>
