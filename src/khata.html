@@ -1,0 +1,225 @@
+<main v-if="user && page==='khata'" class="management-page sales-report khata-page">
+  <div class="mg-page-head">
+    <div><span class="eyebrow">CUSTOMER CREDIT</span><h1>Udhar Khata</h1></div>
+    <button class="secondary" type="button" @click="goPage('customers')"><pos-icon name="user"></pos-icon> Customers</button>
+  </div>
+  <p class="report-caption">Track customer balances, record cash collected against outstanding bills, and review the full statement. A collection is not a new sale.</p>
+  <section v-if="khataPending || khataRecoveryError" class="report-export-panel" aria-label="Khata entry recovery">
+    <p v-if="khataPending" class="report-caption">A previous {{khataKindLabel(khataPending.body.kind).toLowerCase()}} needs confirmation. Do not record it again or repeat a cash handover.</p>
+    <p v-if="khataRecoveryError" class="mg-error" role="alert">{{khataRecoveryError}}</p>
+    <div v-if="khataPending" class="report-export-tools">
+      <button class="primary" type="button" :disabled="khataWriteBusy" @click="checkKhataEntry">Check entry status</button>
+      <button class="secondary" type="button" :disabled="khataWriteBusy" @click="sendKhataEntry()">Retry original entry</button>
+    </div>
+  </section>
+
+  <section class="mg-list" aria-label="Customer Khatas" :aria-busy="khataListBusy">
+    <div class="mg-list-tools inventory-tools">
+      <input :value="khataQuery" @input="searchKhata($event.target.value)" type="search" maxlength="100" aria-label="Search customer Khatas" placeholder="Customer name or phone…">
+      <button class="secondary" type="button" @click="loadKhataList()" :disabled="khataListBusy"><pos-icon name="refresh"></pos-icon> Refresh</button>
+    </div>
+    <p v-if="khataListError" class="mg-error" role="alert">{{khataListError}}</p>
+    <div class="mg-table-wrap"><table class="mg-table">
+      <thead><tr><th scope="col">Customer</th><th scope="col">Phone</th><th scope="col">Outstanding balance</th><th scope="col">Action</th></tr></thead>
+      <tbody>
+        <tr v-for="row in khataListBusy || khataListError ? [] : khataList.data" :key="row.id">
+          <td><strong>{{row.name}}</strong> <span v-if="row.archived" class="stock-badge stock-archived">Archived</span></td><td>{{row.phone || '—'}}</td>
+          <td><span class="supplier-payment-badge" :data-payment-status="row.balance_minor>0?'unpaid':'paid'">{{khataMoney(row.balance_minor)}}</span></td>
+          <td class="mg-row-tools">
+            <button type="button" class="secondary action-icon" title="View statement" :aria-label="'View statement for '+row.name"
+              :aria-pressed="khataCustomerId===row.id" @click="loadKhataDetail(row.id,{focus:true})"><pos-icon name="view"></pos-icon></button>
+          </td>
+        </tr>
+        <tr v-if="khataListBusy || khataListError || !khataList.data.length">
+          <td colspan="4">{{khataListBusy?'Loading customers…':khataListError?'Customer Khatas could not load.':'No matching customers. Add a customer from the Customers page.'}}</td>
+        </tr>
+      </tbody>
+    </table></div>
+    <nav v-if="!khataListError" class="pos-pagination" aria-label="Customer Khata pagination">
+      <span class="pos-page-range" role="status">{{khataListBusy?'Loading…':khataList.total+' customers'}}</span>
+      <div class="pos-page-buttons">
+        <button class="secondary" type="button" :disabled="khataListBusy || khataList.current_page<=1" @click="loadKhataList(khataList.current_page-1)">Previous</button>
+        <span>Page {{khataList.current_page}} of {{khataList.last_page}}</span>
+        <button class="secondary" type="button" :disabled="khataListBusy || khataList.current_page>=khataList.last_page" @click="loadKhataList(khataList.current_page+1)">Next</button>
+      </div>
+    </nav>
+  </section>
+  <p v-if="khataDetailBusy" class="report-caption" role="status">Loading customer statement…</p>
+  <p v-else-if="khataDetailError" class="mg-error" role="alert">{{khataDetailError}}
+    <button class="order-ref-link" type="button" @click="loadKhataDetail(khataCustomerId)">Retry statement</button>
+  </p>
+
+  <template v-if="khataDetail">
+    <section class="mg-form" aria-labelledby="khata-statement-heading">
+      <div class="mg-page-head">
+        <div>
+          <span class="eyebrow">CUSTOMER STATEMENT</span>
+          <h2 id="khata-statement-heading" tabindex="-1">{{khataDetail.customer.name}}</h2>
+          <p v-if="khataDetail.customer.phone" class="report-caption">{{khataDetail.customer.phone}}</p>
+        </div>
+        <button class="secondary action-icon" type="button" title="Refresh statement" aria-label="Refresh statement"
+          :disabled="khataWriteBusy" @click="loadKhataDetail(khataCustomerId)"><pos-icon name="refresh"></pos-icon></button>
+      </div>
+      <dl class="report-metrics"><div class="report-primary"><dt>Total outstanding</dt><dd>{{khataMoney(khataDetail.balance_minor)}}</dd></div></dl>
+      <p v-if="khataCashBlocked" class="report-caption">Resolve the pending cash action before recording a collection or its reversal.</p>
+      <div class="mg-actions report-export-tools">
+        <button class="primary" type="button" :disabled="khataDetailBusy || khataWriteBusy || Boolean(khataPending) || khataDetail.balance_minor<=0 || khataCashBlocked"
+          @click="openKhataForm('collection')"><pos-icon name="cash"></pos-icon> Record cash payment</button>
+        <button class="secondary" type="button" :disabled="khataDetailBusy || khataWriteBusy || Boolean(khataPending) || khataDetail.customer.archived"
+          @click="openKhataForm('opening')"><pos-icon name="add"></pos-icon> Opening balance</button>
+      </div>
+    </section>
+
+    <section class="mg-list" aria-labelledby="khata-bills-heading" :aria-busy="khataDetailBusy">
+      <div class="mg-page-head"><h2 id="khata-bills-heading"><strong>Bills and opening balances</strong></h2></div>
+      <p class="report-caption">Payments apply to the oldest unpaid amounts first. A due date is shown only when one was recorded.</p>
+      <div class="mg-table-wrap"><table class="mg-table">
+        <thead><tr><th scope="col">Reference</th><th scope="col">Recorded (PKT)</th><th scope="col">Due date</th><th scope="col">Credit amount</th><th scope="col">Outstanding</th></tr></thead>
+        <tbody>
+          <tr v-for="bill in khataDetail.bills" :key="bill.id">
+            <td>{{bill.reference || (bill.order_id?'Order ID '+bill.order_id:'Opening balance '+bill.id)}}</td>
+            <td>{{receiptDate(bill.created_at)}}</td>
+            <td><span v-if="khataIsOverdue(bill)" class="supplier-payment-badge" data-payment-status="unpaid">{{bill.due_date}} · Overdue</span>
+              <span v-else>{{bill.due_date || '—'}}</span></td>
+            <td>{{khataMoney(bill.amount_minor)}}</td><td>{{khataMoney(bill.outstanding_minor)}}</td>
+          </tr>
+          <tr v-if="!khataDetail.bills.length"><td colspan="5">This customer has no credit bills or opening balances.</td></tr>
+        </tbody>
+      </table></div>
+      <nav v-if="khataDetail.bill_last_page>1" class="pos-pagination" aria-label="Credit bill pagination">
+        <div class="pos-page-buttons">
+          <button class="secondary" type="button" :disabled="khataDetailBusy || khataDetail.bill_page<=1"
+            @click="loadKhataDetail(khataCustomerId,{billPage:khataDetail.bill_page-1})">Previous</button>
+          <span>Page {{khataDetail.bill_page}} of {{khataDetail.bill_last_page}}</span>
+          <button class="secondary" type="button" :disabled="khataDetailBusy || khataDetail.bill_page>=khataDetail.bill_last_page"
+            @click="loadKhataDetail(khataCustomerId,{billPage:khataDetail.bill_page+1})">Next</button>
+        </div>
+      </nav>
+    </section>
+
+    <section class="mg-list" aria-labelledby="khata-history-heading" :aria-busy="khataDetailBusy">
+      <div class="mg-page-head"><h2 id="khata-history-heading"><strong>Statement history</strong></h2></div>
+      <div class="mg-table-wrap"><table class="mg-table">
+        <thead><tr><th scope="col">Entry</th><th scope="col">Recorded (PKT)</th><th scope="col">Type</th><th scope="col">Balance change</th><th scope="col">Reference / reason</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          <tr v-for="entry in khataDetail.entries" :key="entry.id">
+            <td>{{khataEntryReference(entry)}}</td><td>{{receiptDate(entry.created_at)}}</td>
+            <td>{{khataKindLabel(entry.kind)}}<span v-if="khataEntryReversed(entry)" class="supplier-payment-badge" data-payment-status="unpaid">Reversed</span></td>
+            <td>{{khataMoney(entry.amount_minor,true)}}</td>
+            <td>
+              <span v-if="entry.reference">{{entry.reference}}</span>
+              <span v-if="entry.reason">{{entry.reference?' · ':''}}{{entry.reason}}</span>
+              <span v-if="entry.reverses_id">{{entry.reference || entry.reason?' · ':''}}Reverses {{khataEntryReference({id:entry.reverses_id})}}</span>
+              <span v-if="!entry.reference && !entry.reason && !entry.reverses_id">—</span>
+            </td>
+            <td class="mg-row-tools">
+              <button v-if="entry.kind==='collection'" type="button" class="secondary action-icon" title="View payment receipt"
+                :aria-label="'View payment receipt '+khataEntryReference(entry)" @click="openKhataReceipt(entry)"><pos-icon name="orders"></pos-icon></button>
+              <button v-if="entry.reversible" type="button" class="secondary action-icon" title="Reverse entry"
+                :aria-label="'Reverse entry '+khataEntryReference(entry)" :disabled="khataDetailBusy || Boolean(khataPending) || khataWriteBusy || (entry.kind==='collection' && khataCashBlocked)"
+                @click="openKhataForm('reversal',entry)"><pos-icon name="back"></pos-icon></button>
+            </td>
+          </tr>
+          <tr v-if="!khataDetail.entries.length"><td colspan="6">No balance activity recorded.</td></tr>
+        </tbody>
+      </table></div>
+      <nav v-if="khataDetail.entry_last_page>1" class="pos-pagination" aria-label="Statement entry pagination">
+        <div class="pos-page-buttons">
+          <button class="secondary" type="button" :disabled="khataDetailBusy || khataDetail.entry_page<=1"
+            @click="loadKhataDetail(khataCustomerId,{entryPage:khataDetail.entry_page-1})">Previous</button>
+          <span>Page {{khataDetail.entry_page}} of {{khataDetail.entry_last_page}}</span>
+          <button class="secondary" type="button" :disabled="khataDetailBusy || khataDetail.entry_page>=khataDetail.entry_last_page"
+            @click="loadKhataDetail(khataCustomerId,{entryPage:khataDetail.entry_page+1})">Next</button>
+        </div>
+      </nav>
+    </section>
+  </template>
+</main>
+
+<dialog id="khata-entry-dialog" class="pos-modal" aria-labelledby="khata-form-heading"
+  @cancel="khataWriteBusy && $event.preventDefault()" @close="resetKhataForm">
+  <div v-if="khataForm && khataDetail" class="pos-modal-shell">
+    <header class="pos-modal-header">
+      <span class="pos-modal-badge" :class="{'pos-modal-danger':khataForm.kind==='reversal'}"><pos-icon :name="khataForm.kind==='reversal'?'back':'cash'"></pos-icon></span>
+      <div class="pos-modal-heading"><span class="eyebrow">UDHAR KHATA</span><h2 id="khata-form-heading">{{khataFormTitle}}</h2></div>
+      <button type="button" class="icon-button pos-modal-close" aria-label="Close entry form" :disabled="khataWriteBusy" @click="closeKhataForm"><pos-icon name="close"></pos-icon></button>
+    </header>
+    <form class="pos-modal-content" @submit.prevent="submitKhataForm">
+      <div class="pos-modal-body">
+        <p v-if="khataFormError" class="mg-error" role="alert">{{khataFormError}}</p>
+        <dl class="pos-modal-facts">
+          <div><dt>Customer</dt><dd>{{khataDetail.customer.name}}</dd></div>
+          <div><dt>Outstanding</dt><dd>{{khataMoney(khataDetail.balance_minor)}}</dd></div>
+        </dl>
+        <div class="supplier-payment-fields">
+          <template v-if="khataForm.kind==='reversal'">
+            <p class="pos-modal-description">{{khataEntryReference(khataForm.entry)}} · {{khataKindLabel(khataForm.entry.kind)}} · {{khataMagnitude(khataForm.entry.amount_minor)}}</p>
+            <p v-if="khataCashForm" class="pos-modal-description">This restores the customer's balance and records {{khataMagnitude(khataForm.entry.amount_minor)}} cash out of the current drawer. Confirm only if the physical cash is being returned or that drawer entry needs correcting.</p>
+            <p v-else class="pos-modal-description">This posts a correction to the statement without deleting the original or moving cash.</p>
+            <label class="mg-field">Reason for reversal
+              <input v-model.trim="khataForm.reason" maxlength="160" :disabled="khataWriteBusy" required autofocus placeholder="e.g. Entered on the wrong customer">
+            </label>
+          </template>
+          <template v-else>
+            <p v-if="khataForm.kind==='opening'" class="pos-modal-description">For verified debt from before the POS. This does not create a sale or move cash.</p>
+            <p v-else class="pos-modal-description">Record only the cash actually received. It will be applied against the oldest outstanding bills first.</p>
+            <div class="mg-field-grid">
+              <label class="mg-field">Amount (PKR)
+                <input v-model.trim="khataForm.amount" inputmode="decimal" maxlength="18" placeholder="0.00" :disabled="khataWriteBusy" required autofocus>
+              </label>
+              <label class="mg-field">{{khataForm.kind==='opening'?'Evidence reference':'Reference (optional)'}}
+                <input v-model.trim="khataForm.reference" maxlength="120" :disabled="khataWriteBusy" :required="khataForm.kind==='opening'" placeholder="e.g. Khata book page 23">
+              </label>
+              <label v-if="khataForm.kind==='opening'" class="mg-field">Due date (optional)
+                <input v-model="khataForm.dueDate" type="date" :disabled="khataWriteBusy">
+              </label>
+            </div>
+          </template>
+        </div>
+        <div v-if="khataCashForm">
+          <p v-if="khataFormShiftBusy" class="report-caption" role="status">Checking the cash drawer…</p>
+          <p v-else-if="khataFormShiftError" class="mg-error" role="alert">{{khataFormShiftError}}
+            <button type="button" class="order-ref-link" @click="loadKhataShift">Retry drawer check</button>
+          </p>
+          <p v-else-if="khataFormShift" class="report-caption">Cash drawer shift #{{khataFormShift.id}}.</p>
+          <p v-else class="mg-error" role="alert">Open a cash drawer shift to record this entry.
+            <button type="button" class="order-ref-link" @click="khataOpenDrawer">Go to Cash drawer</button>
+          </p>
+        </div>
+      </div>
+      <footer class="pos-modal-footer">
+        <button type="button" class="secondary" :disabled="khataWriteBusy" @click="closeKhataForm">Cancel</button>
+        <button type="submit" class="primary" :disabled="khataWriteBusy || (khataCashForm && (!khataFormShift || khataFormShiftBusy || khataCashBlocked))">
+          {{khataWriteBusy?'Recording…':khataForm.kind==='reversal'?'Confirm reversal':khataForm.kind==='opening'?'Save opening balance':'Record payment'}}
+        </button>
+      </footer>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="khata-receipt-dialog" class="receipt-dialog" :data-receipt-width="activeReceiptWidth" aria-labelledby="khata-receipt-heading" @close="khataReceipt=null">
+  <template v-if="khataReceipt">
+    <article class="receipt-paper receipt-layout">
+      <header class="receipt-heading">
+        <img v-if="storeLogoUrl(storeProfile.logo_url)" class="receipt-logo" :src="storeLogoUrl(storeProfile.logo_url)" alt="" @error="$event.target.hidden=true">
+        <h2 id="khata-receipt-heading">{{storeProfile.name}}</h2>
+        <p v-if="storeProfile.address" class="receipt-store-address">{{storeProfile.address}}</p>
+        <p v-if="storeProfile.phone">Tel: {{storeProfile.phone}}</p>
+        <p class="receipt-document-label">Khata payment receipt {{khataEntryReference(khataReceipt.entry)}}</p>
+        <p v-if="khataReceipt.reversed"><strong>Reversed entry</strong></p>
+      </header>
+      <dl class="receipt-facts receipt-totals">
+        <div class="receipt-date"><dt>Date</dt><dd>{{receiptPrintDate(khataReceipt.entry.created_at)}}</dd></div>
+        <div><dt>Customer</dt><dd>{{khataReceipt.customer.name}}</dd></div>
+        <div><dt><strong>Cash collected</strong></dt><dd><strong>{{khataMagnitude(khataReceipt.entry.amount_minor)}}</strong></dd></div>
+        <div v-if="khataReceipt.entry.reference"><dt>Reference</dt><dd>{{khataReceipt.entry.reference}}</dd></div>
+      </dl>
+      <p v-if="storeProfile.receipt_footer" class="receipt-store-footer">{{storeProfile.receipt_footer}}</p>
+    </article>
+    <footer class="receipt-actions">
+      <p class="receipt-print-hint">Choose {{activeReceiptWidth}} mm paper in the print dialog.</p>
+      <button type="button" class="secondary" @click="closeKhataReceipt">Close receipt</button>
+      <button type="button" class="primary" @click="printKhataReceipt" autofocus><pos-icon name="orders"></pos-icon> Print receipt</button>
+    </footer>
+  </template>
+</dialog>

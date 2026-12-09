@@ -7,7 +7,10 @@ import ui from '@nuxt/ui/vite';
 
 const html = readFileSync('src/index.html', 'utf8');
 const template = html.match(/<div id="app" v-cloak>([\s\S]+)<\/div>\s*<noscript>/)[1];
-const code = compile(template, { mode: 'module', whitespace: 'condense' }).code;
+const completeTemplate = template
+  .replace('<!-- POS_KHATA_PAGE -->', readFileSync('src/khata.html', 'utf8').trim())
+  .replace('<!-- POS_KHATA_REPORT -->', readFileSync('src/khata-report.html', 'utf8').trim());
+const code = compile(completeTemplate, { mode: 'module', whitespace: 'condense' }).code;
 const configuredBase = process.env.POS_API_BASE_URL?.trim();
 let apiBase = '';
 if (configuredBase) {
@@ -62,4 +65,4 @@ copyFileSync('node_modules/@nuxt/ui/LICENSE.md', 'dist/nuxt-ui-LICENSE.md');
 copyFileSync(new URL('./src/vendor/remixicon/LICENSE.txt', import.meta.url), 'dist/remixicon-LICENSE.txt');
 // Preserve the existing Tailwind 3 utilities and reset for the register UI.
 execFileSync(process.execPath, ['node_modules/tailwindcss3/lib/cli.js', '-i', 'src/style.css', '-o', 'dist/style.css',
-  '--content', 'src/index.html,src/app.js', '--minify'], { stdio: 'inherit' });
+  '--content', 'src/index.html,src/app.js,src/khata.html,src/khata-report.html', '--minify'], { stdio: 'inherit' });

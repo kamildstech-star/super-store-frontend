@@ -112,7 +112,7 @@ Management and Orders tables load one server page at a time. Search filters the 
 - On other pages and in dialogs, arrows move focus between available controls; Enter activates buttons. Use Tab/Shift+Tab to leave native selects, text areas, date/number fields and searchable dropdowns. They keep their own arrow behavior. Left/Right still moves the caret in text fields.
 - An unsaved cart survives refresh in the same tab and sign-in session. This does not auto-save edits to a previously saved order. Use **Park order** to save a server draft without reserving or deducting stock, then reopen it from Orders. Signing out clears the working cart.
 - On phones, swipe the page icons in the top bar horizontally if some are off screen.
-- **Cash checkout:** Enter the cash received in PKR or choose **Exact amount**. The register displays change, and Laravel rejects a short payment. Cash is the only payment option for new sales. Older receipts retain their original payment method.
+- **Cash checkout:** Enter the cash received in PKR or choose **Exact amount**. The register displays change, and Laravel rejects a short payment. For credit sales, select an existing customer and choose **Udhar** or **Cash + Udhar**. Card and bank transfer remain historical only. Older receipts retain their original payment method.
 - **Receipt:** A finalized sale opens its receipt. Choose **Print receipt** to use the browser print dialog (select your receipt printer/paper size and disable browser headers and footers if enabled). Reopen any finalized receipt using the receipt icon in **Orders**. Older cash receipts do not display tender or change that was never recorded.
 - **Retry:** If a save is not confirmed, use **Resolve previous save** and **Retry original submission**. The working cart is locked until the original submission has a known result. The same-tab, same-session recovery also works after a refresh; it is not offline checkout. If the login session has ended, [recover the checkout after signing in again](#recover-a-checkout-after-signing-in-again) before repeating a sale. For an unconfirmed stock movement, use **Retry original stock entry** in the original tab; do not enter it as a new movement.
 - In **Orders**, the pencil edits draft orders only. Click a row for read-only order details, or the eye icon for a quick preview.
@@ -192,3 +192,24 @@ attempt. If no payment was recorded, **Close unrecorded attempt** releases the
 register without posting a sale. It also prevents a delayed submission of that
 attempt. If the original tab still has the checkout details, it can retry the
 original attempt instead. Review cash already received before starting over.
+
+
+## Customer credit (Udhar Khata)
+
+1. In **Register**, select an existing customer before opening **Payment**.
+   Choose **Udhar** (no cash) or **Cash + Udhar** and enter only the cash
+   received now. Enter an optional due date. Finalizing reduces stock for the
+   whole sale and shows cash received and credit on the receipt.
+2. Open **Udhar Khata** from the top bar. Find the customer and check the
+   outstanding bills and their payment history. For debt imported from another
+   ledger, enter a verified **Opening balance** with a reference; this adds
+   neither stock nor cash and does not create a sale.
+3. Open a cash shift to **Record payment**. The payment is applied to the oldest
+   outstanding bill first. It appears in cash-in and on a separate receipt,
+   not as another sale. Print or reprint the payment receipt from its history.
+4. In **Orders → Returns**, review both **Udhar reduced** and **Cash to return**.
+   Only the second amount should be given back from the drawer. Use reasoned
+   reversals in Khata instead of deleting history.
+5. **Reports** distinguishes new credit, collections and current outstanding.
+   The date range applies to posted activity; current outstanding is not a
+   historical balance for that range.
