@@ -213,3 +213,9 @@ original attempt instead. Review cash already received before starting over.
 5. **Reports** distinguishes new credit, collections and current outstanding.
    The date range applies to posted activity; current outstanding is not a
    historical balance for that range.
+
+**Show or hide Udhar Khata:** Open **Settings → POS modules**, switch **Udhar
+Khata** on or off, and choose **Save settings**. Off hides the top-bar icon,
+new Udhar checkout choices and the Khata summary. Older receipts and returns
+remain available. Turning the module back on restores the ledger view with
+its previous balances.

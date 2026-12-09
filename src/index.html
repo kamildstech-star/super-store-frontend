@@ -32,7 +32,7 @@
     <strong class="top-store-name" :title="storeProfile.name">{{storeProfile.name}}</strong>
   </div>
   <nav class="top-pages" aria-label="POS pages">
-    <button v-for="item in pages" :key="item.id" data-key-target class="pos-nav-button" type="button"
+    <button v-for="item in visiblePages" :key="item.id" data-key-target class="pos-nav-button" type="button"
       :data-top-page="item.id" :title="item.label" :aria-label="item.label" :aria-current="page===item.id?'page':undefined"
       :disabled="managementBusy || pageBlockedByOrder(item.id)" @click="goPage(item.id)">
       <pos-icon :name="(item.icon || item.id) + 'Filled'"></pos-icon>
@@ -65,6 +65,13 @@
     <button data-key-target class="pos-nav-button pos-logout" type="button" aria-label="Log out" title="Log out" @click="logout" :disabled="authBusy || managementBusy"><pos-icon name="logoutFilled"></pos-icon></button>
   </div>
 </header>
+<section v-if="user && !khataEnabled && (khataPending || khataRecoveryError)" class="submission-banner" aria-label="Unconfirmed ledger entry">
+  <span v-if="khataPending">Confirm the previous ledger entry before recording it again.</span>
+  <span v-if="khataRecoveryError" role="status">{{khataRecoveryError}}</span>
+  <button v-if="khataPending" class="secondary" type="button" :disabled="khataWriteBusy" @click="checkKhataEntry">Check status</button>
+  <button v-if="khataPending" class="secondary" type="button" :disabled="khataWriteBusy" @click="sendKhataEntry()">Retry original</button>
+  <button v-else class="secondary" type="button" @click="khataRecoveryError=''">Dismiss</button>
+</section>
 <section v-if="user && pendingSubmission" class="submission-banner" aria-label="Pending order submission">
   <p role="status">{{ pendingSubmission.serverState==='committed' ? 'The previous payment was saved. Open its original receipt before taking payment again.' : 'Previous save not confirmed. Check its outcome before starting another sale.' }}</p>
   <button type="button" class="secondary" :disabled="orderSaving" @click="openDialog('recover')">Resolve previous save</button>
@@ -138,6 +145,15 @@
             <label><input type="radio" name="receipt-width" :value="80" v-model="settingsForm.receipt_width_mm"> 80 mm</label>
           </fieldset>
           <small id="receipt-width-help">Sets the POS layout. Choose the same paper size in your printer settings.</small>
+        </div>
+        <div class="mg-field settings-full">
+          <h3>POS modules</h3>
+          <label class="settings-switch">
+            <input type="checkbox" role="switch" v-model="settingsForm.khata_enabled" aria-describedby="khata-switch-help">
+            <span class="settings-switch-track" aria-hidden="true"></span>
+            <span>Udhar Khata</span>
+          </label>
+          <small id="khata-switch-help">When off, hides Khata and its new payment options after you save. Existing balances, receipts and returns are preserved.</small>
         </div>
       </fieldset>
       <p v-if="settingsConflict" class="mg-error" role="alert">
@@ -344,7 +360,7 @@
       <div class="drawer-panels">
         <section class="cash-panel" aria-labelledby="cash-movement-heading">
           <h2 id="cash-movement-heading">Record cash movement</h2>
-          <p class="report-caption">For cash added or removed outside a sale or return. Record Khata collections in Udhar Khata; do not add them here again.</p>
+          <p class="report-caption">For cash added or removed outside a sale or return.<template v-if="khataEnabled"> Record Khata collections in Udhar Khata; do not add them here again.</template></p>
           <form class="cash-form" @submit.prevent="submitDrawer('move')">
             <label class="mg-field">Direction<select v-model="drawerMove.kind"><option value="in">Cash in</option><option value="out">Cash out</option></select></label>
             <label class="mg-field">Amount (PKR)<input v-model="drawerMove.amount" inputmode="decimal" maxlength="18" placeholder="0.00" required></label>
@@ -1078,10 +1094,10 @@
       <div class="dialog-buttons"><button type="button" @click="closeDialog" :disabled="orderSaving">Back</button><button type="button" class="primary" @click="saveOrder(false)" :disabled="orderSaving">{{orderSaving?'Parking…':'Park order'}}</button></div>
     </template>
     <template v-if="dialogName==='payment' || dialogName==='update'">
-      <p>Save a draft without changing stock, or finalize as Cash, Udhar or Cash + Udhar.</p>
+      <p>{{khataEnabled?'Save a draft, or finalize as Cash, Udhar or Cash + Udhar.':'Save a draft without changing stock, or finalize as a cash sale.'}}</p>
       <div class="payment-preview"><span>{{saleOrderRef?'Order '+saleOrderRef:'New order'}} · {{lines.length}} {{lines.length===1?'line':'lines'}}</span><strong>{{money(total)}}</strong></div>
       <p v-if="orderSaveError" class="mg-error" role="alert">{{orderSaveError}}</p>
-      <label class="mg-field">Payment type
+      <label v-if="khataEnabled" class="mg-field">Payment type
         <select v-model="checkoutPayment" @change="cashReceived=''" :disabled="orderSaving">
           <option value="cash">Cash</option><option value="udhar">Udhar</option><option value="split">Cash + Udhar</option>
         </select>

@@ -387,3 +387,14 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 
 /* Keep keyboard focus visible on the full set of native controls. */
 :where(select,a[href],[tabindex]):focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+
+
+.settings-switch{position:relative;display:inline-flex;align-items:center;gap:10px;min-height:44px;align-self:flex-start;cursor:pointer}
+.settings-switch input{position:absolute;width:44px;height:44px;inset-inline-start:0;opacity:0;cursor:inherit;margin:0}
+.settings-switch-track{display:inline-flex;align-items:center;width:44px;height:24px;padding:3px;border-radius:999px;background:#76707d;transition:background .15s}
+.settings-switch-track::after{content:"";width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.settings-switch input:checked+.settings-switch-track{background:#6c4570}
+.settings-switch input:checked+.settings-switch-track::after{transform:translateX(20px)}
+.settings-switch input:focus-visible+.settings-switch-track{outline:2px solid #493450;outline-offset:3px}
+.settings-switch input:disabled+.settings-switch-track{opacity:.55}
+@media(prefers-reduced-motion:reduce){.settings-switch-track,.settings-switch-track::after{transition:none}}

@@ -1,4 +1,4 @@
-<main v-if="user && page==='khata'" class="management-page sales-report khata-page">
+<main v-if="user && khataEnabled && page==='khata'" class="management-page sales-report khata-page">
   <div class="mg-page-head">
     <div><span class="eyebrow">CUSTOMER CREDIT</span><h1>Udhar Khata</h1></div>
     <button class="secondary" type="button" @click="goPage('customers')"><pos-icon name="user"></pos-icon> Customers</button>
