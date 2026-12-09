@@ -101,10 +101,11 @@ const decimalMinor=(value,places)=>{
 };
 const defaultStore=()=>({name:'Super Store',address:null,phone:null,receipt_footer:null,logo_url:null});
 const receiptWidth=value=>Number(value)===58?58:80;
-const defaultStoreSettings=()=>({...defaultStore(),receipt_width_mm:80});
+const defaultStoreSettings=()=>({...defaultStore(),receipt_width_mm:80,khata_enabled:false});
 const storeFormValues=form=>({
  name:form.name.trim(),address:form.address?.trim()||null,phone:form.phone?.trim()||null,
  receipt_footer:form.receipt_footer?.trim()||null,receipt_width_mm:receiptWidth(form.receipt_width_mm),
+ khata_enabled:form.khata_enabled===true,
 });
 const stockAlertInterval=60000;
 const emptyManagement=()=>({categories:[],units:[],suppliers:[]});
@@ -210,6 +211,8 @@ const PosRegister = Vue.defineComponent({
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
    orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',catalogRequest:0,catalogRefreshing:false,catalogRefreshedAt:0,category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
  computed:{
+   khataEnabled(){return this.storeProfile.khata_enabled===true;},
+   visiblePages(){return this.khataEnabled?this.pages:this.pages.filter(page=>page.id!=='khata');},
    workingCart(){
      const cart=this.editingOrder ? this.parkedDraft : this;
      return this.cartReady&&this.cartScope&&cart ? JSON.stringify({
@@ -230,7 +233,7 @@ const PosRegister = Vue.defineComponent({
      if(!this.cashRecoveryReady||this.cashPending||this.khataPending||this.khataWriteBusy||this.paymentDrawer===null||
         (this.paymentRequiresDrawer&&!this.paymentDrawer.active)||this.cashMinor===null)return false;
      return !this.creditCheckout ? this.cashMinor>=this.total :
-       Boolean(this.customerId)&&this.cashMinor<this.total&&(this.checkoutPayment==='udhar'||this.cashMinor>0);
+       this.khataEnabled&&Boolean(this.customerId)&&this.cashMinor<this.total&&(this.checkoutPayment==='udhar'||this.cashMinor>0);
    },
    settingsValues(){return this.settingsForm?storeFormValues(this.settingsForm):null;},
    settingsDirty(){return this.settingsValues&&(this.settingsLogoFile||this.settingsLogoRemove||
@@ -296,6 +299,15 @@ const PosRegister = Vue.defineComponent({
  },
  watch:{
    workingCart(snapshot){if(snapshot!==null)this.persistCart(snapshot);},
+   khataEnabled(enabled){
+     if(enabled)return;
+     if(this.checkoutPayment!=='cash'){this.checkoutPayment='cash';this.cashReceived='';this.creditDueDate='';}
+     if(this.page==='khata'){
+       document.getElementById('khata-entry-dialog')?.close();
+       document.getElementById('khata-receipt-dialog')?.close();
+       void this.goPage('register');
+     }
+   },
    'storeProfile.name'(name){document.title=this.user?name+' · Point of Sale':'Point of Sale · Register';},
  },
  mounted(){
@@ -438,7 +450,7 @@ const PosRegister = Vue.defineComponent({
      this.$nextTick(()=>document.querySelector('.orders-page h1')?.focus());
    },
    async goPage(page,stockAlerts=false){
-     if(this.managementBusy||this.pageBlockedByOrder(page))return;
+     if(this.managementBusy||this.pageBlockedByOrder(page)||(page==='khata'&&!this.khataEnabled))return;
      if(this.editingOrder&&!this.pendingSubmission){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
@@ -473,6 +485,7 @@ const PosRegister = Vue.defineComponent({
    refreshVisibleStockAlerts(){
      if(document.visibilityState!=='visible'||!this.user)return;
      void this.loadStockAlerts();
+     if(this.page!=='settings'&&!this.managementBusy&&!this.settingsBusy)void this.loadStoreSettings();
      if(this.page==='register'&&!this.viewedOrder&&this.catalogState==='ready'
         &&!this.catalogRefreshing&&Date.now()-this.catalogRefreshedAt>=250)void this.loadCatalog({background:true});
    },
@@ -529,14 +542,14 @@ const PosRegister = Vue.defineComponent({
        let body=values,method='PUT';
        if(this.settingsLogoFile){
          body=new FormData();
-         for(const [key,value] of Object.entries(values))body.append(key,String(value??''));
+         for(const [key,value] of Object.entries(values))body.append(key,typeof value==='boolean'?(value?'1':'0'):String(value??''));
          body.append('logo',this.settingsLogoFile);
          body.append('_method','PUT');
          method='POST';
        }
        const data=await posRequest('/api/pos/settings',{method,csrf:this.csrf,body});
        this.storeProfile=data;this.discardStoreSettings();
-       this.notify('success','New receipts will use the saved details.','Store settings saved');
+       this.notify('success','Your store settings are up to date.','Store settings saved');
      }catch(err){
        if(await this.expireSession(err))return;
        if(err.status===409)this.settingsConflict=true;

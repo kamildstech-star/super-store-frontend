@@ -1,4 +1,4 @@
-<section v-if="report.khata" class="report-methods" aria-labelledby="report-khata-heading">
+<section v-if="khataEnabled && report.khata" class="report-methods" aria-labelledby="report-khata-heading">
   <h2 id="report-khata-heading">Cash and Udhar Khata</h2>
   <dl class="report-payments">
     <div><dt>Cash kept at checkout</dt><dd>{{reportMoney(report.khata.cash_at_checkout_minor)}}</dd></div>
