@@ -132,7 +132,7 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .pos-picker-open .pos-picker-chevron{transform:rotate(90deg)}
 .pos-picker .pos-picker-clear{display:grid;min-width:26px;height:26px;padding:0}
 .pos-modal-shell{position:relative}
-#picker-overlays{position:absolute;inset:0;z-index:2;pointer-events:none}
+#picker-overlays,.picker-overlays{position:absolute;inset:0;z-index:2;pointer-events:none}
 .pos-picker-panel{position:absolute;visibility:hidden;pointer-events:auto;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:9px;background:#fff;box-shadow:0 5px 16px #38283d13;padding:4px}
 .pos-picker-caption{flex:none;color:var(--muted);font-size:11px;padding:5px 8px;font-weight:650}
 .pos-picker-panel ul{min-height:0;max-height:160px;overflow:auto;overscroll-behavior:contain}
@@ -398,3 +398,5 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .settings-switch input:focus-visible+.settings-switch-track{outline:2px solid #493450;outline-offset:3px}
 .settings-switch input:disabled+.settings-switch-track{opacity:.55}
 @media(prefers-reduced-motion:reduce){.settings-switch-track,.settings-switch-track::after{transition:none}}
+
+#dialog .dialog-body:has(#checkout-picker-overlays){position:relative}

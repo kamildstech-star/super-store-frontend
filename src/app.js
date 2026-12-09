@@ -223,6 +223,7 @@ const PosRegister = Vue.defineComponent({
    },
    cashMinor(){return this.checkoutPayment==='udhar'?0:parseCash(this.cashReceived);},
    creditCheckout(){return this.checkoutPayment!=='cash';},
+   checkoutCustomer(){return this.customer?{id:this.customerId??'legacy',name:this.customer}:null;},
    openingMinor(){return parseCash(this.openingCash);},
    movementMinor(){return parseCash(this.drawerMove.amount);},
    countedMinor(){return parseCash(this.countedCash);},
@@ -971,6 +972,13 @@ const PosRegister = Vue.defineComponent({
    },
    pickCustomer(id){
      this.customerChoice=id?this.customerCandidates.find(row=>String(row.id)===String(id))??this.customerChoice:null;
+   },
+   selectCheckoutCustomer(id){
+     if(this.orderSaving)return;
+     const selected=id?this.customerCandidates.find(row=>String(row.id)===String(id)):null;
+     if(id&&!selected)return;
+     this.customer=selected?.name??'';
+     this.customerId=selected?.id??null;
    },
    useCustomer(){
      this.customer=this.customerChoice?.name??'';
@@ -1855,7 +1863,17 @@ const PosRegister = Vue.defineComponent({
      else if(this.mode==='% Disc'){l.discount=Math.min(100,n);}
      else {l.price=Math.round(Math.min(999999,n)*100);}
    },
-   openDialog(name){this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
+   openDialog(name){this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';this.resetCheckoutCustomerLookup();void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
+   resetCheckoutCustomerLookup(){
+     this.customerLookupRequest++;
+     clearTimeout(this.customerLookupTimer);
+     this.customerLookupBusy=false;this.customerLookupError=false;this.customerHasMore=false;
+     this.customerCandidates=[];this.customerSearch='';
+   },
+   closeRegisterPopup(){
+     if(['payment','update'].includes(this.dialogName))this.resetCheckoutCustomerLookup();
+     this.dialogName='';
+   },
    closeDialog(){if(this.orderSaving)return;document.getElementById('dialog')?.close();},
    closeOutsideHeader(event){
      if(this.menu&&!event.target.closest?.('[data-header-popover="menu"]'))this.menu=false;
@@ -2109,6 +2127,7 @@ app.component('pos-search-select',{
    inputId:{type:String,required:true}, label:{type:String,required:true}, modelValue:[Number,String],
    options:{type:Array,required:true}, required:Boolean, disabled:Boolean,
    remote:Boolean, loading:Boolean, retained:Object, more:Boolean,
+   overlayTarget:{type:String,default:'#picker-overlays'},
  },
  emits:['update:modelValue','search'],
  data:()=>({open:false,query:'',active:-1}),
@@ -2160,7 +2179,7 @@ app.component('pos-search-select',{
      const control=this.$refs.control;
      const anchor=control.getBoundingClientRect();
      const host=panel.parentElement.getBoundingClientRect();
-     const body=control.closest('.pos-modal-body').getBoundingClientRect();
+     const body=control.closest('.pos-modal-body, dialog').getBoundingClientRect();
      const viewport=window.visualViewport;
      const top=Math.max(host.top+7,viewport?.offsetTop??0);
      const bottom=Math.min(host.bottom-7,viewport?viewport.offsetTop+viewport.height:window.innerHeight);
@@ -2233,7 +2252,7 @@ app.component('pos-search-select',{
        },[h(icon,{name:'close'})]):null,
        h(icon,{name:'back',class:'pos-picker-chevron'}),
      ]),
-     this.open?h(Vue.Teleport,{to:'#picker-overlays'},[h('div',{ref:'panel',class:'pos-picker-panel'},[
+     this.open?h(Vue.Teleport,{to:this.overlayTarget},[h('div',{ref:'panel',class:'pos-picker-panel'},[
        h('div',{class:'pos-picker-caption',role:'status'},this.loading?'Searching…':this.more?'Refine your search for more results':this.matches.length?
          this.matches.length+' '+(this.matches.length===1?'option':'options'):
          this.options.length?'No matching options':'No options available'),
