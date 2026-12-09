@@ -102,3 +102,46 @@ test('Khata validates a cash entry, restores it across reload and retries the sa
     globalThis.document=previousDocument;
   }
 });
+
+test('Khata opens the original sale without changing ledger balances',async()=>{
+  const previousDocument=globalThis.document;
+  const dialog={open:false,showModal(){this.open=true;},close(){this.open=false;}};
+  globalThis.document={getElementById:id=>id==='khata-bill-dialog'?dialog:null};
+  try{
+    const bill={id:9,order_id:31,reference:'2026-12-09 #0003',amount_minor:'300000',outstanding_minor:'260000'};
+    const order={id:31,customer_id:4,payment_method:'credit',finalized_at:'2026-12-09T09:15:00Z',total_minor:500000,cash_paid_minor:200000,
+      lines:[{sku:'demo',name:'Demo product',qty:2,price_minor:250000,total_minor:500000}]};
+    let finish, nextOrder=order;
+    const reads=[];
+    const mixin=createKhataMixin(async(path,opts)=>{
+      assert.equal(opts,undefined);
+      reads.push(path);
+      return nextOrder??new Promise(resolve=>{finish=resolve;});
+    });
+    const state={...mixin.data(),...mixin.methods,page:'khata',khataEnabled:true,user:{id:1},khataDetail:{customer:{id:4},bills:[bill]},$nextTick(callback){callback();},expireSession:async()=>false};
+    await state.viewKhataBill({id:8,order_id:null});
+    assert.equal(dialog.open,false);
+    assert.equal(reads.length,0);
+    await state.viewKhataBill(bill);
+    assert.deepEqual(reads,['/api/pos/orders/31']);
+    assert.equal(dialog.open,true);
+    assert.equal(state.khataBillOrder.lines[0].name,'Demo product');
+    assert.equal(state.khataBillOrder.cash_paid_minor,200000);
+    assert.equal(state.khataBill.amount_minor,'300000');
+    assert.equal(state.khataBill.outstanding_minor,'260000');
+
+    nextOrder={...order,customer_id:6};
+    await state.viewKhataBill(bill);
+    assert.equal(state.khataBillOrder,null);
+    assert.match(state.khataBillError,/could not be matched/);
+    nextOrder=null;
+    const pending=state.viewKhataBill(bill);
+    state.closeKhataBill();
+    finish(order);
+    await pending;
+    assert.equal(dialog.open,false);
+    assert.equal(state.khataBillOrder,null);
+    assert.equal(state.khataBillBusy,false);
+    assert.equal(state.khataDetail.bills[0],bill);
+  }finally{globalThis.document=previousDocument;}
+});

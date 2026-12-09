@@ -74,7 +74,7 @@
       <div class="mg-page-head"><h2 id="khata-bills-heading"><strong>Bills and opening balances</strong></h2></div>
       <p class="report-caption">Payments apply to the oldest unpaid amounts first. A due date is shown only when one was recorded.</p>
       <div class="mg-table-wrap"><table class="mg-table">
-        <thead><tr><th scope="col">Reference</th><th scope="col">Recorded (PKT)</th><th scope="col">Due date</th><th scope="col">Credit amount</th><th scope="col">Outstanding</th></tr></thead>
+        <thead><tr><th scope="col">Reference</th><th scope="col">Recorded (PKT)</th><th scope="col">Due date</th><th scope="col">Credit amount</th><th scope="col">Outstanding</th><th scope="col">Actions</th></tr></thead>
         <tbody>
           <tr v-for="bill in khataDetail.bills" :key="bill.id">
             <td>{{bill.reference || (bill.order_id?'Order ID '+bill.order_id:'Opening balance '+bill.id)}}</td>
@@ -82,8 +82,13 @@
             <td><span v-if="khataIsOverdue(bill)" class="supplier-payment-badge" data-payment-status="unpaid">{{bill.due_date}} · Overdue</span>
               <span v-else>{{bill.due_date || '—'}}</span></td>
             <td>{{khataMoney(bill.amount_minor)}}</td><td>{{khataMoney(bill.outstanding_minor)}}</td>
+            <td class="mg-row-tools">
+              <button v-if="bill.order_id" type="button" class="secondary action-icon" title="View Bill"
+                :aria-label="'View Bill '+(bill.reference || bill.order_id)" @click="viewKhataBill(bill)"><pos-icon name="view"></pos-icon></button>
+              <span v-else class="report-caption" title="Opening balances aren't linked to a POS sale">—</span>
+            </td>
           </tr>
-          <tr v-if="!khataDetail.bills.length"><td colspan="5">This customer has no credit bills or opening balances.</td></tr>
+          <tr v-if="!khataDetail.bills.length"><td colspan="6">This customer has no credit bills or opening balances.</td></tr>
         </tbody>
       </table></div>
       <nav v-if="khataDetail.bill_last_page>1" class="pos-pagination" aria-label="Credit bill pagination">
@@ -135,6 +140,47 @@
     </section>
   </template>
 </main>
+
+<dialog id="khata-bill-dialog" class="pos-modal pos-modal-wide" aria-labelledby="khata-bill-title" @close="!$event.target.open && resetKhataBill()">
+  <div v-if="khataBill" class="pos-modal-shell">
+    <header class="pos-modal-header">
+      <span class="pos-modal-badge"><pos-icon name="orders"></pos-icon></span>
+      <div class="pos-modal-heading">
+        <span class="eyebrow">UDHAR KHATA</span>
+        <h2 id="khata-bill-title">Bill {{khataBill.reference || khataBill.order_id}}</h2>
+      </div>
+      <button type="button" class="icon-button pos-modal-close" aria-label="Close bill" autofocus @click="closeKhataBill"><pos-icon name="close"></pos-icon></button>
+    </header>
+    <div class="pos-modal-body" :aria-busy="khataBillBusy">
+      <p v-if="khataBillBusy" class="report-caption" role="status">Loading original sale…</p>
+      <p v-else-if="khataBillError" class="mg-error" role="alert">{{khataBillError}}</p>
+      <template v-else-if="khataBillOrder">
+        <dl class="report-metrics">
+          <div><dt>Customer</dt><dd>{{khataBillOrder.customer || khataDetail?.customer.name}}</dd></div>
+          <div><dt>Sold (PKT)</dt><dd>{{receiptDate(khataBillOrder.finalized_at)}}</dd></div>
+        </dl>
+        <div class="pos-modal-lines">
+          <ul aria-label="Products on the original bill">
+            <li v-for="line in khataBillOrder.lines" :key="line.sku">
+              <div><strong>{{line.name}}</strong><small>{{quantity(line.qty)}} {{line.unit}} × {{khataMoney(line.price_minor)}}<template v-if="line.discount"> · {{line.discount}}% off</template></small></div>
+              <strong>{{khataMoney(line.total_minor)}}</strong>
+            </li>
+          </ul>
+        </div>
+        <dl class="report-metrics">
+          <div><dt>Total bill</dt><dd>{{khataMoney(khataBillOrder.total_minor)}}</dd></div>
+          <div><dt>Cash paid at sale</dt><dd>{{khataMoney(khataBillOrder.cash_paid_minor)}}</dd></div>
+          <div><dt>Original Udhar</dt><dd>{{khataMoney(khataBill.amount_minor)}}</dd></div>
+          <div class="report-primary"><dt>Udhar baqi</dt><dd>{{khataMoney(khataBill.outstanding_minor)}}</dd></div>
+        </dl>
+      </template>
+    </div>
+    <footer class="pos-modal-footer">
+      <button v-if="khataBillError" type="button" class="secondary" @click="viewKhataBill(khataBill)"><pos-icon name="refresh"></pos-icon> Retry</button>
+      <button type="button" class="secondary" @click="closeKhataBill">Close</button>
+    </footer>
+  </div>
+</dialog>
 
 <dialog id="khata-entry-dialog" class="pos-modal" aria-labelledby="khata-form-heading"
   @cancel="khataWriteBusy && $event.preventDefault()" @close="resetKhataForm">

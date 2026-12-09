@@ -33,6 +33,7 @@ export function createKhataMixin(request,apiBase=''){
       khataList:blankList(),khataListBusy:false,khataListError:'',khataQuery:'',khataListRequest:0,khataSearchTimer:null,
       khataCustomerId:null,khataDetail:null,khataDetailBusy:false,khataDetailError:'',khataDetailRequest:0,
       khataForm:null,khataFormError:'',khataFormShift:null,khataFormShiftBusy:false,khataFormShiftError:'',
+      khataBill:null,khataBillOrder:null,khataBillBusy:false,khataBillError:'',khataBillRequest:0,
       khataPending:null,khataRecoveryError:'',khataWriteBusy:false,khataReceipt:null,
     }),
     computed:{
@@ -42,11 +43,13 @@ export function createKhataMixin(request,apiBase=''){
       khataCashBlocked(){return this.cashRecoveryReady!==true||Boolean(this.pendingSubmission||this.cashPending||this.cashSubmitting);},
     },
     watch:{
+      khataEnabled(enabled){if(!enabled)this.closeKhataBill();},
       page(page){
         if(page==='khata'){this.loadKhataList();if(this.khataCustomerId)this.loadKhataDetail(this.khataCustomerId);}
-        else{clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataListBusy=false;this.khataDetailBusy=false;}
+        else{clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataListBusy=false;this.khataDetailBusy=false;this.closeKhataBill();}
       },
       khataUserId(id){
+        this.closeKhataBill();
         clearTimeout(this.khataSearchTimer);
         this.khataListRequest++;this.khataDetailRequest++;
         this.khataQuery='';this.khataList=blankList();this.khataCustomerId=null;this.khataDetail=null;
@@ -63,8 +66,40 @@ export function createKhataMixin(request,apiBase=''){
         if(this.page==='khata')this.loadKhataList();
       },
     },
-    beforeUnmount(){clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;},
+    beforeUnmount(){clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataBillRequest++;},
     methods:{
+      async viewKhataBill(bill){
+        const customerId=this.khataDetail?.customer.id;
+        if(this.page!=='khata'||!this.khataEnabled||!this.user||!validId(customerId)||!validId(bill?.order_id))return;
+        const seq=++this.khataBillRequest;
+        this.khataBill=bill;this.khataBillOrder=null;this.khataBillError='';this.khataBillBusy=true;
+        this.$nextTick(()=>{
+          if(seq!==this.khataBillRequest)return;
+          const dialog=document.getElementById('khata-bill-dialog');
+          if(dialog&&!dialog.open)dialog.showModal();
+        });
+        try{
+          const order=await request('/api/pos/orders/'+bill.order_id);
+          if(seq!==this.khataBillRequest)return;
+          if(order.id!==bill.order_id||order.customer_id!==customerId||order.payment_method!=='credit'||!order.finalized_at||!Array.isArray(order.lines)){
+            throw new Error('The original sale could not be matched to this Khata bill.');
+          }
+          this.khataBillOrder=order;
+        }catch(err){
+          if(seq!==this.khataBillRequest)return;
+          const expired=await this.expireSession(err);
+          if(seq===this.khataBillRequest&&!expired)this.khataBillError=err.status===404?'The original sale could not be found.':err.message;
+        }finally{if(seq===this.khataBillRequest)this.khataBillBusy=false;}
+      },
+      resetKhataBill(){
+        this.khataBillRequest++;
+        this.khataBill=null;this.khataBillOrder=null;this.khataBillBusy=false;this.khataBillError='';
+      },
+      closeKhataBill(){
+        const dialog=document.getElementById('khata-bill-dialog');
+        if(dialog?.open)dialog.close();
+        this.resetKhataBill();
+      },
       khataKindLabel(kind){return labels[kind]??kind;},
       khataEntryReference(entry){return 'KH-'+entry.id;},
       khataEntryReversed(entry){return Boolean(entry.reversed_by||(entry.kind==='collection' && this.khataDetail?.entries.find(row=>row.id===entry.id)?.reversible===false));},
