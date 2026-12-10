@@ -978,7 +978,8 @@
         <label :for="'management-'+field.key">{{field.label}}</label>
         <pos-search-select v-if="field.options" :input-id="'management-'+field.key" :label="field.label"
           :options="managementData[field.options]" v-model="managementForm[field.key]" :required="!field.optional" :disabled="managementBusy"></pos-search-select>
-        <input :id="'management-'+field.key" v-else-if="field.type==='checkbox'" type="checkbox" v-model="managementForm[field.key]" @change="field.key==='is_active' && !managementForm.is_active && (managementForm.openingQuantity='')">
+        <input :id="'management-'+field.key" v-else-if="field.type==='checkbox'" type="checkbox" v-model="managementForm[field.key]" :disabled="field.key==='online_published' && !managementForm.is_active" @change="field.key==='is_active' && !managementForm.is_active && (managementForm.openingQuantity='', managementForm.online_published=false)">
+        <textarea v-else-if="field.type==='textarea'" :id="'management-'+field.key" v-model="managementForm[field.key]" :maxlength="field.maxlength" rows="3"></textarea>
         <input :id="'management-'+field.key" v-else v-model="managementForm[field.key]" :data-start-focus="field.key==='name'?'':undefined" :type="field.type||'text'" :min="field.min" :max="field.max" :step="field.step"
          :required="field.code ? Boolean(managementForm.id) : !field.optional && field.key!=='barcode'"
          :inputmode="field.code?'numeric':undefined" :maxlength="field.code?4:field.key==='barcode'?48:field.maxlength"

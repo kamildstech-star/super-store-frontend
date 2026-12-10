@@ -63,7 +63,7 @@ function art({shape,ink:c,label:l}) {
 const format = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const createLine = (p,qty=1)=>({...p,qty,discount:0});
 const manager = {
- products:{title:'Products',single:'Product',columns:['Image','Internal code','Name','Barcode','Retail Price','Sale Price','Preferred supplier','Status'],
+ products:{title:'Products',single:'Product',columns:['Image','Internal code','Name','Barcode','Retail Price','Sale Price','Preferred supplier','Status','Online store'],
    fields:[
      {key:'name',label:'Name'},
      {key:'internal_code',label:'Internal code (4 digits)',code:true},
@@ -74,6 +74,8 @@ const manager = {
      {key:'unit_id',label:'Unit',options:'units'},
      {key:'supplier_id',label:'Preferred supplier (optional)',options:'suppliers',optional:true,hint:'Default supplier. Stock can still be received from another supplier.'},
      {key:'is_active',label:'Available in POS',type:'checkbox'},
+     {key:'online_published',label:'Publish online',type:'checkbox',hint:'Active products with a whole-piece or fixed-pack unit only. The store uses the Sale Price.'},
+     {key:'online_description',label:'Online description (optional)',optional:true,maxlength:1200,type:'textarea',hint:'Visible to customers when published.'},
    ]},
  categories:{title:'Categories',single:'Category',columns:['Name','Key'],fields:[
    {key:'name',label:'Name'},{key:'slug',label:'Category key (e.g. frozen-food)',creationOnly:true,keyFormat:true}]},
@@ -1638,7 +1640,7 @@ const PosRegister = Vue.defineComponent({
        retailPrice:row.price_minor===undefined?'':((row.retail_price_minor??row.price_minor)/100).toFixed(2),
        salePrice:row.price_minor===undefined?'':(row.price_minor/100).toFixed(2)}:
        {name:'',internal_code:'',barcode:'',retailPrice:'',salePrice:'',category_id:'',unit_id:'',supplier_id:'',openingQuantity:'',
-        is_active:true,slug:'',code:'',quantity_precision:0,email:'',phone:''};
+        is_active:true,online_published:false,online_description:'',slug:'',code:'',quantity_precision:0,email:'',phone:''};
      this.resetProductImage();
      this.openActionDialog('form');
    },
@@ -1695,6 +1697,7 @@ const PosRegister = Vue.defineComponent({
        retail_price_minor:Math.round(Number(form.retailPrice)*100),
        price_minor:Math.round(Number(form.salePrice)*100),category_id:Number(form.category_id),unit_id:Number(form.unit_id),
        supplier_id:form.supplier_id?Number(form.supplier_id):null,is_active:Boolean(form.is_active),
+       online_published:Boolean(form.is_active && form.online_published),online_description:form.online_description?.trim()||null,
      });
      if(this.productOpeningStock&&form.openingQuantity!=='')body.opening_quantity=form.openingQuantity;
      if(resource==='categories'&&!form.id)body.slug=form.slug.trim().toLowerCase();
@@ -1735,7 +1738,7 @@ const PosRegister = Vue.defineComponent({
      finally{this.managementBusy=false;}
    },
    rowValues(row){
-     if(this.page==='products')return [row.internal_code,row.name,row.barcode||'—',this.money(row.retail_price_minor??row.price_minor),this.money(row.price_minor),row.supplier?.name??'—',row.is_active?'Active':'Archived'];
+     if(this.page==='products')return [row.internal_code,row.name,row.barcode||'—',this.money(row.retail_price_minor??row.price_minor),this.money(row.price_minor),row.supplier?.name??'—',row.is_active?'Active':'Archived',row.online_published&&row.is_active?'Published':'Hidden'];
      if(this.page==='categories')return [row.name,row.slug];
      if(this.page==='units')return [row.name,row.code,row.quantity_precision];
      const contact=[row.name,row.email||'—',row.phone||'—'];
