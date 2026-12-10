@@ -68,6 +68,19 @@
         <button class="secondary" type="button" :disabled="khataDetailBusy || khataWriteBusy || Boolean(khataPending) || khataDetail.customer.archived"
           @click="openKhataForm('opening')"><pos-icon name="add"></pos-icon> Opening balance</button>
       </div>
+      <form class="khata-statement-filter" @submit.prevent="openKhataStatement">
+        <label class="mg-field" for="khata-statement-from">From (PKT)
+          <input id="khata-statement-from" v-model="khataStatementFrom" type="date" :max="khataStatementToday" :disabled="khataStatementBusy" required>
+        </label>
+        <label class="mg-field" for="khata-statement-to">To (PKT)
+          <input id="khata-statement-to" v-model="khataStatementTo" type="date" :min="khataStatementFrom" :max="khataStatementToday" :disabled="khataStatementBusy" required>
+        </label>
+        <button type="submit" class="secondary" :disabled="khataStatementBusy || khataDetailBusy">
+          <pos-icon name="orders"></pos-icon> {{khataStatementBusy?'Preparing…':'Print Statement'}}
+        </button>
+      </form>
+      <p v-if="khataStatementError" class="mg-error" role="alert">{{khataStatementError}}</p>
+      <p class="report-caption">For a daily statement, choose the same From and To date.</p>
     </section>
 
     <section class="mg-list" aria-labelledby="khata-bills-heading" :aria-busy="khataDetailBusy">
@@ -140,6 +153,62 @@
     </section>
   </template>
 </main>
+
+<dialog id="khata-statement-dialog" class="receipt-dialog khata-statement-dialog" aria-labelledby="khata-statement-title"
+  @close="!$event.target.open && resetKhataStatement()">
+  <template v-if="khataStatement">
+    <article class="receipt-paper khata-statement-paper" :lang="khataStatementLanguage" :dir="receiptDirection(khataStatementLanguage)">
+      <header class="receipt-heading">
+        <img v-if="storeLogoUrl(storeProfile.logo_url)" class="receipt-logo" :src="storeLogoUrl(storeProfile.logo_url)" alt="" @error="$event.target.hidden=true">
+        <p class="khata-print-store">{{storeProfile.name}}</p>
+        <h2 id="khata-statement-title">{{receiptLabel(khataStatementLanguage,'statement')}}</h2>
+      </header>
+      <dl class="receipt-facts khata-statement-facts">
+        <div><dt>{{receiptLabel(khataStatementLanguage,'customer')}}</dt><dd><bdi>{{khataStatement.customer.name}}</bdi></dd></div>
+        <div><dt>{{receiptLabel(khataStatementLanguage,'period')}}</dt><dd><bdi dir="ltr">{{khataStatement.range.from}}{{khataStatement.range.from===khataStatement.range.to?'':' – '+khataStatement.range.to}}</bdi></dd></div>
+        <div><dt>{{receiptLabel(khataStatementLanguage,'generated')}}</dt><dd><bdi dir="ltr">{{receiptPrintDate(khataStatement.generated_at)}}</bdi></dd></div>
+      </dl>
+      <p v-if="khataStatement.includes_today" class="khata-statement-cutoff">{{receiptLabel(khataStatementLanguage,'todayCutoff')}}</p>
+      <dl class="receipt-facts khata-statement-opening">
+        <div><dt>{{receiptLabel(khataStatementLanguage,'openingUdhar')}}</dt><dd><bdi dir="ltr">{{khataMoney(khataStatement.opening_minor)}}</bdi></dd></div>
+      </dl>
+      <table class="receipt-items khata-statement-table">
+        <thead><tr>
+          <th scope="col">{{receiptLabel(khataStatementLanguage,'statementPosted')}}</th>
+          <th scope="col">{{receiptLabel(khataStatementLanguage,'entryType')}}</th>
+          <th scope="col">{{receiptLabel(khataStatementLanguage,'reference')}}</th>
+          <th scope="col">{{receiptLabel(khataStatementLanguage,'movement')}}</th>
+          <th scope="col">{{receiptLabel(khataStatementLanguage,'runningUdhar')}}</th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="entry in khataStatement.entries" :key="entry.id">
+            <td><bdi dir="ltr">{{receiptPrintDate(entry.posted_at)}}</bdi></td>
+            <td>{{receiptLabel(khataStatementLanguage,khataStatementLabel(entry.kind))}}</td>
+            <td><bdi dir="ltr">{{entry.reference}}</bdi>
+              <small v-if="entry.reverses_id">{{receiptLabel(khataStatementLanguage,'reverses')}} <bdi dir="ltr">KH-{{entry.reverses_id}}</bdi></small>
+            </td>
+            <td><bdi dir="ltr">{{khataMoney(entry.amount_minor,true)}}</bdi></td>
+            <td><bdi dir="ltr">{{khataMoney(entry.running_minor)}}</bdi></td>
+          </tr>
+          <tr v-if="!khataStatement.entries.length"><td colspan="5">{{receiptLabel(khataStatementLanguage,'noStatementEntries')}}</td></tr>
+        </tbody>
+      </table>
+      <dl class="receipt-facts khata-statement-closing">
+        <div><dt>{{receiptLabel(khataStatementLanguage,'closingUdhar')}}</dt><dd><bdi dir="ltr">{{khataMoney(khataStatement.closing_minor)}}</bdi></dd></div>
+      </dl>
+    </article>
+    <footer class="receipt-actions">
+      <label class="receipt-language-control" for="khata-statement-language">Statement language
+        <select id="khata-statement-language" v-model="khataStatementLanguage">
+          <option value="en">English</option><option value="ur" lang="ur">اردو (Urdu)</option>
+        </select>
+      </label>
+      <p class="receipt-print-hint">Use A4 paper, or select Save as PDF to share.</p>
+      <button type="button" class="secondary" @click="closeKhataStatement">Close</button>
+      <button type="button" class="primary" @click="printKhataStatement" autofocus><pos-icon name="orders"></pos-icon> Print statement</button>
+    </footer>
+  </template>
+</dialog>
 
 <dialog id="khata-bill-dialog" class="pos-modal pos-modal-wide" aria-labelledby="khata-bill-title" @close="!$event.target.open && resetKhataBill()">
   <div v-if="khataBill" class="pos-modal-shell">

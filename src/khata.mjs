@@ -1,3 +1,5 @@
+import {receiptLanguage} from './receipt-language.mjs';
+
 // Customer ledger UI. Keep the original request, including the drawer shift,
 // until Laravel confirms a write; never construct a fresh retry.
 const base='/api/pos/khata';
@@ -26,6 +28,23 @@ export function parseKhataAmount(value){
   return Number.isSafeInteger(minor)&&minor>0&&minor<=maxMinor?minor:null;
 }
 
+const statementLabels={sale:'statementSale',opening:'statementOpening',collection:'statementCollection',return:'statementReturn',refund:'statementReturn',reversal:'statementReversal'};
+
+export function prepareKhataStatement(data, customerId, from, to){
+  let balance=exactMinor(data?.opening_minor);
+  const close=exactMinor(data?.closing_minor);
+  if(data?.customer?.id!==customerId||data?.range?.from!==from||data?.range?.to!==to||
+     balance===null||close===null||!Array.isArray(data?.entries))throw new Error('The statement data could not be verified.');
+  const entries=data.entries.map(entry=>{
+    const delta=exactMinor(entry.amount_minor);
+    if(delta===null||!validId(entry.id)||!Number.isFinite(Date.parse(entry.posted_at)))throw new Error('A statement entry could not be verified.');
+    balance+=delta;
+    return {...entry,running_minor:balance.toString()};
+  });
+  if(balance!==close)throw new Error('The statement balances do not match. Reload the statement before printing.');
+  return {...data,entries};
+}
+
 export function createKhataMixin(request,apiBase=''){
   const pendingKey=id=>'super-store.pos.khata.v1:'+apiBase+':'+id;
   return {
@@ -33,23 +52,26 @@ export function createKhataMixin(request,apiBase=''){
       khataList:blankList(),khataListBusy:false,khataListError:'',khataQuery:'',khataListRequest:0,khataSearchTimer:null,
       khataCustomerId:null,khataDetail:null,khataDetailBusy:false,khataDetailError:'',khataDetailRequest:0,
       khataForm:null,khataFormError:'',khataFormShift:null,khataFormShiftBusy:false,khataFormShiftError:'',
+      khataStatementFrom:dateInPakistan.format(new Date()),khataStatementTo:dateInPakistan.format(new Date()),
+      khataStatement:null,khataStatementLanguage:'en',khataStatementBusy:false,khataStatementError:'',khataStatementRequest:0,
       khataBill:null,khataBillOrder:null,khataBillBusy:false,khataBillError:'',khataBillRequest:0,
       khataPending:null,khataRecoveryError:'',khataWriteBusy:false,khataReceipt:null,
     }),
     computed:{
+      khataStatementToday(){return dateInPakistan.format(new Date());},
       khataUserId(){return this.user?.id??null;},
       khataCashForm(){return this.khataForm?.kind==='collection'||(this.khataForm?.kind==='reversal'&&this.khataForm.entry?.kind==='collection');},
       khataFormTitle(){return {opening:'Enter opening balance',collection:'Record cash payment',reversal:'Reverse ledger entry'}[this.khataForm?.kind]??'';},
       khataCashBlocked(){return this.cashRecoveryReady!==true||Boolean(this.pendingSubmission||this.cashPending||this.cashSubmitting);},
     },
     watch:{
-      khataEnabled(enabled){if(!enabled)this.closeKhataBill();},
+      khataEnabled(enabled){if(!enabled){this.closeKhataBill();this.closeKhataStatement();}},
       page(page){
         if(page==='khata'){this.loadKhataList();if(this.khataCustomerId)this.loadKhataDetail(this.khataCustomerId);}
-        else{clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataListBusy=false;this.khataDetailBusy=false;this.closeKhataBill();}
+        else{clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataListBusy=false;this.khataDetailBusy=false;this.closeKhataBill();this.closeKhataStatement();}
       },
       khataUserId(id){
-        this.closeKhataBill();
+        this.closeKhataBill();this.closeKhataStatement();
         clearTimeout(this.khataSearchTimer);
         this.khataListRequest++;this.khataDetailRequest++;
         this.khataQuery='';this.khataList=blankList();this.khataCustomerId=null;this.khataDetail=null;
@@ -66,8 +88,50 @@ export function createKhataMixin(request,apiBase=''){
         if(this.page==='khata')this.loadKhataList();
       },
     },
-    beforeUnmount(){clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataBillRequest++;},
+    beforeUnmount(){clearTimeout(this.khataSearchTimer);this.khataListRequest++;this.khataDetailRequest++;this.khataBillRequest++;this.khataStatementRequest++;},
     methods:{
+      khataStatementLabel(kind){return Object.hasOwn(statementLabels,kind)?statementLabels[kind]:'statementOther';},
+      async openKhataStatement(){
+        const id=this.khataDetail?.customer.id, from=this.khataStatementFrom, to=this.khataStatementTo;
+        if(this.page!=='khata'||!this.khataEnabled||!this.user||!validId(id)||this.khataStatementBusy)return;
+        if(!from||!to||to<from||to>dateInPakistan.format(new Date())){
+          this.khataStatementError='Choose a valid From and To date (PKT).';return;
+        }
+        const seq=++this.khataStatementRequest;
+        this.khataStatement=null;this.khataStatementBusy=true;this.khataStatementError='';
+        try{
+          const data=await request(base+'/'+id+'/statement?'+new URLSearchParams({from,to}));
+          if(seq!==this.khataStatementRequest||this.khataDetail?.customer.id!==id)return;
+          this.khataStatement=prepareKhataStatement(data,id,from,to);
+          this.khataStatementLanguage=receiptLanguage(this.storeProfile?.receipt_language);
+          this.$nextTick(()=>{
+            if(seq!==this.khataStatementRequest)return;
+            const dialog=document.getElementById('khata-statement-dialog');
+            if(dialog&&!dialog.open)dialog.showModal();
+          });
+        }catch(err){
+          if(seq!==this.khataStatementRequest)return;
+          const expired=await this.expireSession(err);
+          if(seq===this.khataStatementRequest&&!expired)this.khataStatementError=err.message;
+        }finally{if(seq===this.khataStatementRequest)this.khataStatementBusy=false;}
+      },
+      resetKhataStatement(){
+        this.khataStatementRequest++;this.khataStatement=null;this.khataStatementBusy=false;this.khataStatementError='';
+      },
+      closeKhataStatement(){
+        const dialog=document.getElementById('khata-statement-dialog');
+        if(dialog?.open)dialog.close();
+        this.resetKhataStatement();
+      },
+      printKhataStatement(){
+        const dialog=document.getElementById('khata-statement-dialog');
+        if(!this.khataStatement||!dialog?.open)return;
+        const logo=dialog.querySelector('.receipt-logo');
+        if(logo&&!logo.complete){
+          this.notify('info','Wait for the store logo to load, then print again.','Statement still loading');return;
+        }
+        window.print();
+      },
       async viewKhataBill(bill){
         const customerId=this.khataDetail?.customer.id;
         if(this.page!=='khata'||!this.khataEnabled||!this.user||!validId(customerId)||!validId(bill?.order_id))return;
@@ -141,7 +205,7 @@ export function createKhataMixin(request,apiBase=''){
       async loadKhataDetail(id,{focus=false,billPage,entryPage}={}){
         if(this.page!=='khata'||!this.user||!validId(id))return null;
         const seq=++this.khataDetailRequest;
-        if(this.khataCustomerId!==id)this.khataDetail=null;
+        if(this.khataCustomerId!==id){this.closeKhataStatement();this.khataDetail=null;}
         this.khataCustomerId=id;
         const bills=billPage??this.khataDetail?.bill_page??1,entries=entryPage??this.khataDetail?.entry_page??1;
         this.khataDetailBusy=true;this.khataDetailError='';

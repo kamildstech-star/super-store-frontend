@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createKhataMixin, khataMoney, parseKhataAmount } from '../src/khata.mjs';
+import { createKhataMixin, khataMoney, parseKhataAmount, prepareKhataStatement } from '../src/khata.mjs';
 
 test('Khata amounts preserve exact paisa, reject malformed input and stop at the cash limit',()=>{
   assert.equal(khataMoney('9000000000000000001'),'Rs. 90,000,000,000,000,000.01');
@@ -143,5 +143,45 @@ test('Khata opens the original sale without changing ledger balances',async()=>{
     assert.equal(state.khataBillOrder,null);
     assert.equal(state.khataBillBusy,false);
     assert.equal(state.khataDetail.bills[0],bill);
+  }finally{globalThis.document=previousDocument;}
+});
+
+test('a printed date range uses historical balances and exact signed changes',()=>{
+  const from='2025-12-10',to='2025-12-10';
+  const data={customer:{id:1},range:{from,to},opening_minor:'9007199254740992',closing_minor:'9007199254720992',entries:[
+    {id:4,kind:'collection',posted_at:'2025-12-09T19:05:00Z',amount_minor:'-20000'},
+  ]};
+  assert.equal(prepareKhataStatement(data,1,from,to).entries[0].running_minor,data.closing_minor);
+  assert.throws(()=>prepareKhataStatement(data,2,from,to),/could not be verified/);
+  assert.throws(()=>prepareKhataStatement({...data,closing_minor:data.opening_minor},1,from,to),/do not match/);
+});
+
+test('Khata statement fetch is read-only and resets language on the next preview',async()=>{
+  const previousDocument=globalThis.document;
+  const dialog={open:false,showModal(){this.open=true;},close(){this.open=false;}};
+  globalThis.document={getElementById:id=>id==='khata-statement-dialog'?dialog:null};
+  try{
+    const from='2025-12-10',to='2025-12-10';
+    const reads=[];
+    const mixin=createKhataMixin(async(path,options)=>{
+      assert.equal(options,undefined);
+      reads.push(path);
+      return {customer:{id:1},range:{from,to},opening_minor:'60000',closing_minor:'40000',entries:[
+        {id:4,kind:'collection',posted_at:'2025-12-09T19:05:00Z',amount_minor:'-20000'},
+      ]};
+    });
+    const state={...mixin.data(),...mixin.methods,page:'khata',khataEnabled:true,user:{id:3},storeProfile:{receipt_language:'ur'},
+      khataDetail:{customer:{id:1},balance_minor:'60000'},khataStatementFrom:from,khataStatementTo:to,
+      $nextTick:callback=>callback(),expireSession:async()=>false};
+    await state.openKhataStatement();
+    assert.deepEqual(reads,['/api/pos/khata/1/statement?from=2025-12-10&to=2025-12-10']);
+    assert.equal(dialog.open,true);
+    assert.equal(state.khataStatement.closing_minor,'40000');
+    assert.equal(state.khataStatementLanguage,'ur');
+    state.khataStatementLanguage='en';
+    state.closeKhataStatement();
+    await state.openKhataStatement();
+    assert.equal(state.khataStatementLanguage,'ur');
+    assert.equal(state.khataDetail.balance_minor,'60000');
   }finally{globalThis.document=previousDocument;}
 });
