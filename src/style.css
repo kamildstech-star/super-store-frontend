@@ -464,3 +464,13 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
  .online-slip-paper{padding:0}
  .online-slip-paper .receipt-items thead{display:table-header-group}
 }
+.online-status[data-status=failed_delivery]{background:#fce8eb;color:#8a263e}
+.online-status[data-status=returned]{background:#e7edf8;color:#263e66}
+.online-resolution-card{border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.online-resolution-card h3{font-weight:750;margin-block:0 4px}
+.online-cod-grid,.online-return-line{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr))}
+.online-cod-grid div{background:#f8f5f9;border-radius:6px;padding:8px}
+.online-cod-grid dt,.online-return-line small{font-size:.84rem;color:#625769}
+.online-cod-grid dd{font-size:1.05rem;font-weight:750;margin:2px 0 0}
+.online-return-line{align-items:end}
+.online-return-line small{font-weight:400}

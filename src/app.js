@@ -209,7 +209,7 @@ const PosRegister = Vue.defineComponent({
    stockAlerts:null,stockAlertsBusy:false,stockAlertsError:false,stockAlertsRequest:0,stockAlertsTimer:null,editExitStockAlerts:false,
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',stockPending:null,stockRetryNotice:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
-   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
+   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',online_return:'Online return',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptLanguageOverride:null,receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',

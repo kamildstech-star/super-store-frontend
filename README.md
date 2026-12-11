@@ -222,4 +222,8 @@ its previous balances.
 
 ### Online Orders
 
-The truck icon opens **Online Orders**, separate from counter Orders. Filter by status or the beginning of an order reference. Open the detail to see the original items and delivery address, print the packing slip, or record the next fulfillment step. Confirm before expiry, pack, dispatch at handover, and mark delivered after delivery. Cancellation is available only before dispatch and requires a reason. Delivery does not post cash; COD settlement and returns are not part of this screen. Requires the matching Laravel fulfillment migration.
+The truck icon opens **Online Orders**, separate from counter Orders. Filter by status or the beginning of an order reference. Open the detail to see the original items and delivery address, print the packing slip, or record the next fulfillment step. Confirm before expiry, pack, dispatch at handover, and mark delivered after delivery. Cancellation is available only before dispatch and requires a reason. Delivery does not automatically post cash. Requires the matching Laravel fulfillment migration.
+
+**Delivery failed / returned:** In the dispatched detail, record the reason. After physical receipt, enter a unique return reference and per-item received/sellable quantities. Partial receipts are allowed; only inspected sellable items increase stock. The order becomes Returned after all units are accounted for.
+
+**Delivered / COD:** Record courier collection separately from payouts to the store. Record one remittance per statement reference (net cash received, withheld fee, withheld tax), and check the remaining courier balance. This does not touch the counter drawer. Requires the Laravel order resolutions migration.

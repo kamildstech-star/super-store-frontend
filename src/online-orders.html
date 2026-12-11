@@ -62,11 +62,71 @@
       <small v-if="entry.reason">{{entry.reason}}</small>
      </li></ol>
     </section>
+    <section v-if="onlineOrder.resolution?.returns.length" class="online-resolution-card" aria-label="Physical returns">
+     <h3>Physical returns</h3>
+     <table class="receipt-items"><thead><tr><th>Product</th><th>Received / sent</th><th>Sellable</th><th>Still missing</th></tr></thead>
+      <tbody><tr v-for="line in onlineOrder.resolution.returns" :key="line.product_id"><td>{{line.name}}</td>
+       <td>{{line.received}} / {{line.ordered}}</td><td>{{line.restocked}}</td><td>{{line.due}}</td></tr></tbody>
+     </table>
+    </section>
+    <section v-if="onlineOrder.resolution?.cod" class="online-resolution-card" aria-label="COD reconciliation">
+     <h3>COD reconciliation</h3>
+     <dl class="online-cod-grid">
+      <div><dt>Courier collected</dt><dd>{{onlineOrder.resolution.cod.collected_minor===null?'Not recorded':onlineMoney(onlineOrder.resolution.cod.collected_minor)}}</dd></div>
+      <div><dt>Store received</dt><dd>{{onlineMoney(onlineOrder.resolution.cod.received_minor)}}</dd></div>
+      <div><dt>Fee withheld</dt><dd>{{onlineMoney(onlineOrder.resolution.cod.fee_minor)}}</dd></div>
+      <div><dt>Tax withheld</dt><dd>{{onlineMoney(onlineOrder.resolution.cod.tax_minor)}}</dd></div>
+      <div><dt>Courier balance</dt><dd>{{onlineOrder.resolution.cod.due_minor===null?'Not recorded':onlineMoney(onlineOrder.resolution.cod.due_minor)}}</dd></div>
+      <div v-if="onlineOrder.resolution.cod.order_short_minor>0"><dt>Short at collection</dt><dd>{{onlineMoney(onlineOrder.resolution.cod.order_short_minor)}}</dd></div>
+     </dl>
+     <p class="report-caption">COD entries never change the counter cash drawer.</p>
+    </section>
+    <section v-if="onlineOrder.resolution?.entries.length" class="online-history" aria-label="Returns and COD history">
+     <h3>Returns and COD history</h3>
+     <ol><li v-for="entry in onlineOrder.resolution.entries" :key="entry.kind+':'+entry.record_key">
+      <strong>{{entry.kind==='return'?'Return received':entry.kind==='collection'?'Courier collection':'Remittance'}}</strong>
+      · {{entry.record_key}} · {{onlineDate(entry.created_at)}} PKT · {{entry.actor}}
+      <small v-if="entry.kind==='collection'">{{onlineMoney(entry.payload.collected_minor)}} collected</small>
+      <small v-else-if="entry.kind==='settlement'">{{onlineMoney(entry.payload.cash_minor)}} received · {{onlineMoney(entry.payload.fee_minor)}} fee · {{onlineMoney(entry.payload.tax_minor)}} tax</small>
+      <template v-else><small v-for="line in entry.payload.lines" :key="line.product_id">{{onlineOrder.lines.find(item=>item.product_id===line.product_id)?.name}}: {{line.received}} received · {{line.restock}} restocked</small></template>
+      <small v-if="entry.payload.note">{{entry.payload.note}}</small>
+     </li></ol>
+    </section>
+    <form v-if="onlineResolutionMode" id="online-resolution-review" @submit.prevent="saveOnlineResolution">
+     <fieldset class="online-review" :disabled="onlineWriteBusy || onlineDetailBusy">
+      <legend tabindex="-1">{{onlineResolutionLabel(onlineResolutionMode)}}</legend>
+      <template v-if="onlineResolutionMode==='return'">
+       <p>Enter only items physically received now. Add to sellable stock only if inspected and resellable.</p>
+       <label class="mg-field">Return receipt reference<input v-model.trim="onlineResolutionForm.reference" required maxlength="64"></label>
+       <div v-for="line in onlineResolutionForm.lines" :key="line.product_id" class="online-return-line">
+        <strong>{{line.name}} <small>({{line.due}} left)</small></strong>
+        <label class="mg-field">Received now<input v-model.number="line.received" type="number" min="0" :max="line.due" step="1"></label>
+        <label class="mg-field">Sellable now<input v-model.number="line.restock" type="number" min="0" :max="Number(line.received)||0" step="1"></label>
+       </div>
+      </template>
+      <template v-else-if="onlineResolutionMode==='collection'">
+       <p>Record what the rider actually collected from the customer, not what the store received. Explain any short amount below.</p>
+       <label class="mg-field">Collected (PKR)<input v-model.trim="onlineResolutionForm.collected" type="text" inputmode="decimal" placeholder="0.00" required maxlength="16"></label>
+      </template>
+      <template v-else>
+       <p>Enter net cash and deductions for this order only, not the whole courier batch. Do not enter a prepaid fee again.</p>
+       <label class="mg-field">Payout statement reference<input v-model.trim="onlineResolutionForm.reference" required maxlength="64"></label>
+       <div class="online-return-line">
+        <label class="mg-field">Net cash received (PKR)<input v-model.trim="onlineResolutionForm.cash" type="text" inputmode="decimal" placeholder="0.00" maxlength="16"></label>
+        <label class="mg-field">Fee withheld (PKR)<input v-model.trim="onlineResolutionForm.fee" type="text" inputmode="decimal" placeholder="0.00" maxlength="16"></label>
+        <label class="mg-field">Tax withheld (PKR)<input v-model.trim="onlineResolutionForm.tax" type="text" inputmode="decimal" placeholder="0.00" maxlength="16"></label>
+       </div>
+      </template>
+      <label class="mg-field">Note<textarea v-model.trim="onlineResolutionForm.note" maxlength="240" rows="2"></textarea></label>
+      <div class="online-actions"><button class="secondary" type="button" @click="onlineResolutionMode=null">Back</button>
+       <button class="primary" type="submit">{{onlineWriteBusy?'Recording…':'Record entry'}}</button></div>
+     </fieldset>
+    </form>
     <form v-if="onlineAction" @submit.prevent="commitOnlineStatus">
      <fieldset class="online-review" :disabled="onlineWriteBusy || onlineDetailBusy">
       <legend tabindex="-1">{{onlineVerb(onlineAction)}}</legend>
       <p>{{onlineNote(onlineAction)}}</p>
-      <label v-if="onlineAction==='cancelled'" class="mg-field">Cancellation reason <input v-model.trim="onlineForm.reason" required maxlength="240"></label>
+      <label v-if="['cancelled','failed_delivery'].includes(onlineAction)" class="mg-field">Reason <input v-model.trim="onlineForm.reason" required maxlength="240"></label>
       <template v-if="onlineAction==='dispatched'">
        <label class="mg-field">Rider or courier (optional)<input v-model.trim="onlineForm.courier" maxlength="120"></label>
        <label class="mg-field">Tracking reference (optional)<input v-model.trim="onlineForm.tracking_reference" maxlength="120"></label>
@@ -80,8 +140,10 @@
   <footer class="pos-modal-footer online-actions">
    <button type="button" class="secondary" :disabled="onlineWriteBusy" @click="$event.currentTarget.closest('dialog').close()">Close</button>
    <button v-if="onlineOrder" type="button" class="secondary" :disabled="onlineWriteBusy || onlineDetailBusy" @click="openPackingSlip">Packing slip</button>
-   <template v-if="onlineOrder && !onlineAction">
-    <button v-for="status in onlineOrder.actions" :key="status" type="button" :class="status==='cancelled'?'secondary online-danger':'primary'"
+   <template v-if="onlineOrder && !onlineAction && !onlineResolutionMode">
+    <button v-for="mode in onlineResolutionModes" :key="mode" type="button" class="primary"
+      :disabled="onlineWriteBusy || onlineDetailBusy" @click="reviewOnlineResolution(mode)">{{onlineResolutionLabel(mode)}}</button>
+    <button v-for="status in onlineOrder.actions" :key="status" type="button" :class="['cancelled','failed_delivery'].includes(status)?'secondary online-danger':'primary'"
       :disabled="onlineWriteBusy || onlineDetailBusy" @click="reviewOnlineStatus(status)">{{onlineVerb(status)}}</button>
    </template>
   </footer>
@@ -97,7 +159,7 @@
    <thead><tr><th>Product</th><th>Quantity</th></tr></thead>
    <tbody><tr v-for="line in onlineOrder.lines" :key="line.product_id"><td>{{line.name}}</td><td>{{line.quantity}}</td></tr></tbody>
   </table>
-  <p v-if="['cancelled','expired'].includes(onlineOrder.status)"><strong>{{onlineLabel(onlineOrder.status)}} · Do not ship</strong></p>
+  <p v-if="['cancelled','expired','failed_delivery','returned'].includes(onlineOrder.status)"><strong>{{onlineLabel(onlineOrder.status)}} · Do not ship</strong></p>
   <p v-else><strong>Order total (COD): {{onlineMoney(onlineOrder.total_minor)}}</strong></p>
   <small>Packing slip only. Not a cash receipt.</small>
  </article>
