@@ -1,0 +1,108 @@
+<main v-if="user && page==='online-orders'" class="management-page online-orders-page">
+ <header class="mg-page-head">
+  <div><span class="eyebrow">POINT OF SALE / STOREFRONT</span><h1>Online Orders</h1><p class="report-caption">Prepare and dispatch Cash on Delivery orders.</p></div>
+  <button type="button" class="secondary" @click="loadOnlineOrders()" :disabled="onlineListBusy"><pos-icon name="refresh"></pos-icon> Refresh</button>
+ </header>
+ <form class="report-filters" @submit.prevent="filterOnlineOrders">
+  <label class="mg-field">Status
+   <select v-model="onlineFilter.status"><option value="">All statuses</option><option v-for="(label,key) in onlineStatuses()" :key="key" :value="key">{{label}}</option></select>
+  </label>
+  <label class="mg-field">Order reference
+   <input v-model.trim="onlineFilter.reference" maxlength="36" pattern="[0-9A-Fa-f\-]+" placeholder="Full reference or beginning" autocomplete="off">
+  </label>
+  <button type="submit" class="primary" :disabled="onlineListBusy">Filter</button>
+ </form>
+ <p v-if="onlineListBusy" class="report-caption" role="status">Loading online orders…</p>
+ <p v-else-if="onlineListError" class="mg-error" role="alert">{{onlineListError}}</p>
+ <p v-else-if="onlineList && !onlineList.data.length" class="report-caption">No online orders match. New storefront COD orders will appear here.</p>
+ <template v-else-if="onlineList">
+  <div class="mg-table-wrap online-table"><table class="mg-table">
+   <thead><tr><th>Order reference</th><th>Placed (PKT)</th><th>Status</th><th>COD total</th><th>View</th></tr></thead>
+   <tbody><tr v-for="row in onlineList.data" :key="row.reference">
+    <td class="online-reference">{{row.reference}}</td><td>{{onlineDate(row.created_at)}}</td>
+    <td><span class="online-status" :data-status="row.status">{{onlineLabel(row.status)}}</span></td>
+    <td>{{onlineMoney(row.total_minor)}}</td>
+    <td><button type="button" class="icon-button" :title="'View '+row.reference" :aria-label="'View online order '+row.reference" @click="openOnlineOrder(row.reference)"><pos-icon name="view"></pos-icon></button></td>
+   </tr></tbody>
+  </table></div>
+  <nav class="online-pager" aria-label="Online order pages">
+   <button type="button" class="secondary" :disabled="onlinePage<=1" @click="loadOnlineOrders(onlinePage-1)">Previous</button>
+   <span>Page {{onlinePage}} of {{onlineList.last_page}} · {{onlineList.total}} orders</span>
+   <button type="button" class="secondary" :disabled="onlinePage>=onlineList.last_page" @click="loadOnlineOrders(onlinePage+1)">Next</button>
+  </nav>
+ </template>
+</main>
+<dialog v-if="user && page==='online-orders'" id="online-order-detail" class="pos-modal online-detail" aria-labelledby="online-order-heading"
+ @cancel="onlineWriteBusy && $event.preventDefault()" @close="closeOnlineOrder">
+ <div class="pos-modal-shell">
+  <header class="pos-modal-header">
+   <div><span class="eyebrow">POINT OF SALE / ONLINE ORDERS</span><h2 id="online-order-heading">Online order details</h2><small class="online-reference">{{onlineReference}}</small></div>
+  </header>
+  <div class="pos-modal-body online-detail-body">
+   <p v-if="onlineDetailBusy" role="status">Checking order…</p>
+   <p v-if="onlineDetailError" class="mg-error" role="alert">{{onlineDetailError}}</p>
+   <button v-if="!onlineOrder && !onlineDetailBusy" type="button" class="secondary" @click="readOnlineOrder()">Try again</button>
+   <template v-if="onlineOrder">
+    <div class="online-order-summary">
+     <span class="online-status" :data-status="onlineOrder.status">{{onlineLabel(onlineOrder.status)}}</span>
+     <span>{{onlineDate(onlineOrder.created_at)}} PKT</span><strong>COD {{onlineMoney(onlineOrder.total_minor)}}</strong>
+    </div>
+    <p v-if="onlineOrder.status==='pending'" class="report-caption">Confirm before {{onlineDate(onlineOrder.expires_at)}} PKT.</p>
+    <address class="online-address"><strong>Delivery address</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{onlineOrder.address.address_line}}, {{onlineOrder.address.city}}</address>
+    <table class="receipt-items">
+     <thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead>
+     <tbody><tr v-for="line in onlineOrder.lines" :key="line.product_id"><td>{{line.name}}</td><td>{{line.quantity}}</td><td>{{onlineMoney(line.line_total_minor)}}</td></tr></tbody>
+     <tfoot><tr><td colspan="2">Delivery fee</td><td>{{onlineMoney(onlineOrder.delivery_fee_minor)}}</td></tr></tfoot>
+    </table>
+    <section v-if="onlineOrder.events.length" class="online-history" aria-label="Order history">
+     <h3>History</h3>
+     <ol><li v-for="entry in onlineOrder.events" :key="entry.status">
+      <strong>{{onlineLabel(entry.status)}}</strong> · {{onlineDate(entry.created_at)}} PKT · {{entry.actor}}
+      <small v-if="entry.courier || entry.tracking_reference">{{[entry.courier,entry.tracking_reference].filter(Boolean).join(' · ')}}</small>
+      <small v-if="entry.reason">{{entry.reason}}</small>
+     </li></ol>
+    </section>
+    <form v-if="onlineAction" @submit.prevent="commitOnlineStatus">
+     <fieldset class="online-review" :disabled="onlineWriteBusy || onlineDetailBusy">
+      <legend tabindex="-1">{{onlineVerb(onlineAction)}}</legend>
+      <p>{{onlineNote(onlineAction)}}</p>
+      <label v-if="onlineAction==='cancelled'" class="mg-field">Cancellation reason <input v-model.trim="onlineForm.reason" required maxlength="240"></label>
+      <template v-if="onlineAction==='dispatched'">
+       <label class="mg-field">Rider or courier (optional)<input v-model.trim="onlineForm.courier" maxlength="120"></label>
+       <label class="mg-field">Tracking reference (optional)<input v-model.trim="onlineForm.tracking_reference" maxlength="120"></label>
+      </template>
+      <div class="online-actions"><button type="button" class="secondary" @click="onlineAction=null">Back</button>
+       <button type="submit" class="primary">{{onlineWriteBusy?'Saving…':onlineVerb(onlineAction)}}</button></div>
+     </fieldset>
+    </form>
+   </template>
+  </div>
+  <footer class="pos-modal-footer online-actions">
+   <button type="button" class="secondary" :disabled="onlineWriteBusy" @click="$event.currentTarget.closest('dialog').close()">Close</button>
+   <button v-if="onlineOrder" type="button" class="secondary" :disabled="onlineWriteBusy || onlineDetailBusy" @click="openPackingSlip">Packing slip</button>
+   <template v-if="onlineOrder && !onlineAction">
+    <button v-for="status in onlineOrder.actions" :key="status" type="button" :class="status==='cancelled'?'secondary online-danger':'primary'"
+      :disabled="onlineWriteBusy || onlineDetailBusy" @click="reviewOnlineStatus(status)">{{onlineVerb(status)}}</button>
+   </template>
+  </footer>
+ </div>
+</dialog>
+<dialog v-if="user && page==='online-orders'" id="online-packing-slip" class="receipt-dialog online-packing-slip" aria-labelledby="packing-slip-heading">
+ <article v-if="onlineOrder" class="online-slip-paper">
+  <p>{{storeProfile.name}}</p>
+  <h2 id="packing-slip-heading">Packing slip</h2>
+  <p class="online-reference">{{onlineOrder.reference}} · {{onlineDate(onlineOrder.created_at)}} PKT</p>
+  <address class="online-address"><strong>Deliver to</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{onlineOrder.address.address_line}}, {{onlineOrder.address.city}}</address>
+  <table class="receipt-items">
+   <thead><tr><th>Product</th><th>Quantity</th></tr></thead>
+   <tbody><tr v-for="line in onlineOrder.lines" :key="line.product_id"><td>{{line.name}}</td><td>{{line.quantity}}</td></tr></tbody>
+  </table>
+  <p v-if="['cancelled','expired'].includes(onlineOrder.status)"><strong>{{onlineLabel(onlineOrder.status)}} · Do not ship</strong></p>
+  <p v-else><strong>Order total (COD): {{onlineMoney(onlineOrder.total_minor)}}</strong></p>
+  <small>Packing slip only. Not a cash receipt.</small>
+ </article>
+ <div class="receipt-actions">
+  <button type="button" class="secondary" @click="$event.currentTarget.closest('dialog').close()">Close</button>
+  <button type="button" class="primary" @click="printPackingSlip">Print packing slip</button>
+ </div>
+</dialog>

@@ -961,7 +961,7 @@
             <tr v-for="item in stockHistoryBusy ? [] : stockHistory" :key="item.id">
               <td>{{receiptDate(item.created_at)}}</td><td>{{stockTypes[item.type]}}</td>
               <td>{{item.delta_milli>0?'+':''}}{{quantity(item.delta_milli/1000)}}</td><td>{{quantity(item.balance_milli/1000)}}</td>
-              <td>{{item.stock_value_after_minor==null?'Unknown':reportMoney(item.stock_value_after_minor)}}</td><td>{{item.actor}}</td><td>{{item.reason}}<template v-if="item.supplier_name"> · {{item.supplier_name}}</template><template v-if="item.purchase_receipt_id"> · <button type="button" class="order-ref-link" @click="closeActionDialog(); showPurchase(item.purchase_receipt_id)">{{purchaseRef(item.purchase_receipt_id)}}</button></template><template v-if="item.order_id"> · {{item.order?.reference ?? recordRef(item.order_id)}}<template v-if="item.order?.business_date"> ({{item.order.business_date}})</template></template></td>
+              <td>{{item.stock_value_after_minor==null?'Unknown':reportMoney(item.stock_value_after_minor)}}</td><td>{{item.actor}}</td><td>{{item.reason}}<template v-if="item.store_order_id"> · <span class="online-reference">{{item.store_order_id}}</span></template><template v-if="item.supplier_name"> · {{item.supplier_name}}</template><template v-if="item.purchase_receipt_id"> · <button type="button" class="order-ref-link" @click="closeActionDialog(); showPurchase(item.purchase_receipt_id)">{{purchaseRef(item.purchase_receipt_id)}}</button></template><template v-if="item.order_id"> · {{item.order?.reference ?? recordRef(item.order_id)}}<template v-if="item.order?.business_date"> ({{item.order.business_date}})</template></template></td>
             </tr>
             <tr v-if="stockHistoryBusy || !stockHistory.length"><td colspan="7">{{stockHistoryBusy?'Loading history…':'No stock movements.'}}</td></tr>
           </tbody>
@@ -1170,6 +1170,7 @@
     </template>
   </div>
 </dialog>
+<!-- POS_ONLINE_ORDERS -->
 <!-- POS_KHATA_PAGE -->
 <dialog id="return-dialog" class="pos-modal return-modal" aria-labelledby="return-heading" @close="returnRequest++;returnOrderId=null;returnQuote=null">
   <div v-if="returnOrderId" class="pos-modal-shell">

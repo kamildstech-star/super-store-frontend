@@ -1,6 +1,8 @@
 // Remix Icon v4.8.0 subset from the remixicon npm release. See LICENSE.txt.
 // https://github.com/Remix-Design/RemixIcon/tree/v4.8.0
 export const remixIcons = {
+ // Map/truck-fill.svg
+ truckFilled: "<path fill=\"currentColor\" d=\"M17 8h3l3 4.056V18h-2.035a3.501 3.501 0 0 1-6.93 0h-5.07a3.5 3.5 0 0 1-6.93 0H1V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1zm0 2v3h4v-.285L18.992 10z\"/>",
  // Document/book-2-fill.svg
  khataFilled: "<path fill=\"currentColor\" d=\"M21 18H6a1 1 0 1 0 0 2h15v2H6a3 3 0 0 1-3-3V4a2 2 0 0 1 2-2h16zm-5-9V7H8v2z\"/>",
  // Media/notification-3-line.svg

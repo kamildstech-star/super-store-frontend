@@ -219,3 +219,7 @@ Khata** on or off, and choose **Save settings**. Off hides the top-bar icon,
 new Udhar checkout choices and the Khata summary. Older receipts and returns
 remain available. Turning the module back on restores the ledger view with
 its previous balances.
+
+### Online Orders
+
+The truck icon opens **Online Orders**, separate from counter Orders. Filter by status or the beginning of an order reference. Open the detail to see the original items and delivery address, print the packing slip, or record the next fulfillment step. Confirm before expiry, pack, dispatch at handover, and mark delivered after delivery. Cancellation is available only before dispatch and requires a reason. Delivery does not post cash; COD settlement and returns are not part of this screen. Requires the matching Laravel fulfillment migration.

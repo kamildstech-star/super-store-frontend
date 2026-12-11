@@ -104,6 +104,7 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .topbar [data-top-page="register"],.topbar .icon-button,.topbar [data-top-page="settings"]{--top-icon-ink:#704498}
 .topbar [data-top-page="khata"]{--top-icon-ink:#71508a}
 .topbar [data-top-page="orders"],.topbar [data-top-page="reports"]{--top-icon-ink:#2c56a4}
+.topbar [data-top-page="online-orders"]{--top-icon-ink:#246d4a}
 .topbar [data-top-page="inventory"],.topbar [data-top-page="units"]{--top-icon-ink:#116d68}
 .topbar [data-top-page="purchases"],.topbar [data-top-page="suppliers"],.topbar .stock-alert-button{--top-icon-ink:#955418}
 .topbar [data-top-page="drawer"],.topbar .new-order{--top-icon-ink:#246d4a}
@@ -432,4 +433,34 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
  #khata-statement-dialog .khata-statement-paper{padding:0}
  .khata-statement-table thead{display:table-header-group}
  .khata-statement-table tr{break-inside:avoid}
+}
+
+.online-order-summary,.online-pager,.online-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.online-order-summary strong{margin-inline-start:auto}
+.online-orders-page{display:flex;flex-direction:column;gap:12px}
+.online-table{overflow-x:auto}
+.online-table .mg-table{min-width:660px}
+.online-reference{font-family:ui-monospace,monospace;overflow-wrap:anywhere;white-space:normal}
+.online-status{display:inline-block;padding:3px 9px;border-radius:16px;background:#eee9ef;color:#514559;font-weight:700;font-size:12px}
+.online-status[data-status=pending]{background:#fff1d0;color:#734a17}
+.online-status[data-status=delivered]{background:#e1f4e8;color:#1d6038}
+.online-status[data-status=cancelled],.online-status[data-status=expired]{background:#fce8eb;color:#8a263e}
+.online-pager,.online-actions{justify-content:flex-end}
+.online-detail{width:min(720px,calc(100% - 24px))}
+.online-detail-body{display:grid;gap:12px}
+.online-address{background:#f8f5f9;border-radius:8px;padding:10px 12px;font-style:normal;overflow-wrap:anywhere}
+.online-history h3{margin:0 0 4px;font-weight:700}
+.online-history ol{margin:0;padding-inline-start:20px;list-style:disc}
+.online-history small{display:block;overflow-wrap:anywhere}
+.online-review{border:1px solid var(--border);border-radius:8px;padding:12px;display:grid;gap:8px}
+.online-review legend{padding-inline:5px;font-weight:750}
+.online-danger{color:#98283f}
+.online-packing-slip{max-width:min(660px,calc(100% - 24px));width:100%}
+.online-slip-paper{padding:24px}
+.online-slip-paper h2{font-size:22px;font-weight:800}
+@media print{
+ @page online-slip{size:A4 portrait;margin:12mm}
+ #online-packing-slip[open]{page:online-slip}
+ .online-slip-paper{padding:0}
+ .online-slip-paper .receipt-items thead{display:table-header-group}
 }

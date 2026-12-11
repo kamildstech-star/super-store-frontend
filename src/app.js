@@ -7,6 +7,7 @@ import { usePosNotifications } from './notifications.js';
 import { arrowKeys, directionalTarget, focusableControls, keepsNativeArrows } from './keyboard-navigation.mjs';
 import { matchingRegisterProducts } from './register-product-search.mjs';
 import './toast.css';
+import { createOnlineOrdersMixin } from './online-orders.mjs';
 import { createKhataMixin } from './khata.mjs';
 import { receiptLanguage, receiptDirection, receiptLabel, receiptPaymentLabel } from './receipt-language.mjs';
 
@@ -156,7 +157,7 @@ async function posRequest(path,{method='GET',body,csrf,format='json',timeout=for
  } finally {clearTimeout(timer);}
 }
 
-const pages = [{id:'register',label:'Register'}, {id:'orders',label:'Orders'}, {id:'inventory',label:'Inventory',icon:'archive'}, {id:'purchases',label:'Purchases',icon:'basket'},
+const pages = [{id:'register',label:'Register'}, {id:'orders',label:'Orders'}, {id:'online-orders',label:'Online Orders',icon:'truck'}, {id:'inventory',label:'Inventory',icon:'archive'}, {id:'purchases',label:'Purchases',icon:'basket'},
   {id:'reports',label:'Reports',icon:'grid'}, {id:'drawer',label:'Cash drawer',icon:'cash'}, {id:'khata',label:'Udhar Khata'}, ...Object.entries(manager).map(([id,item])=>({id,label:item.title,icon:item.icon})), {id:'settings',label:'Settings',icon:'settings'}];
 const requiresDrawer=drawer=>drawer?.requires_open_shift??drawer?.tracking_enabled??false;
 const checkoutRecoveryPath='/api/pos/checkout-recovery';
@@ -186,7 +187,7 @@ const cartStorageKey='super-store.pos.register.v1';
 const dialogs = {recover:'Resolve last submission',scan:'Scan barcode',park:'Park order',clear:'Clear order?',new:'New order?',note:'Order note',payment:'Checkout',update:'Save order changes?',discard:'Discard order changes?',help:'Keyboard shortcuts'};
 const PosRegister = Vue.defineComponent({
  render: registerRender,
- mixins:[createKhataMixin(posRequest,posApiBaseUrl)],
+ mixins:[createKhataMixin(posRequest,posApiBaseUrl),createOnlineOrdersMixin(posRequest)],
  setup: usePosNotifications,
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
@@ -208,7 +209,7 @@ const PosRegister = Vue.defineComponent({
    stockAlerts:null,stockAlertsBusy:false,stockAlertsError:false,stockAlertsRequest:0,stockAlertsTimer:null,editExitStockAlerts:false,
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',stockPending:null,stockRetryNotice:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
-   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
+   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptLanguageOverride:null,receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
@@ -459,7 +460,7 @@ const PosRegister = Vue.defineComponent({
      this.$nextTick(()=>document.querySelector('.orders-page h1')?.focus());
    },
    async goPage(page,stockAlerts=false){
-     if(this.managementBusy||this.pageBlockedByOrder(page)||(page==='khata'&&!this.khataEnabled))return;
+     if(this.managementBusy||this.onlineWriteBusy||this.pageBlockedByOrder(page)||(page==='khata'&&!this.khataEnabled))return;
      if(this.editingOrder&&!this.pendingSubmission){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
@@ -472,6 +473,7 @@ const PosRegister = Vue.defineComponent({
      if(page==='register'){await this.loadCatalog({background:this.catalogState==='ready'});return;}
      if(page==='settings'){await this.loadStoreSettings(true);return;}
      if(page==='khata')return;
+     if(page==='online-orders'){await this.loadOnlineOrders(1);return;}
      if(page==='drawer'){this.closeShift=null;this.viewedShift=null;await this.loadDrawer();return;}
      await Promise.all([this.loadListing(1), ...(['products','purchases'].includes(page)?[this.loadProductOptions()]:[]), ...(page==='purchases'?[this.loadPurchaseOptions()]:[])]);
    },
