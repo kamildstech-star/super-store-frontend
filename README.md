@@ -227,3 +227,5 @@ The truck icon opens **Online Orders**, separate from counter Orders. Filter by 
 **Delivery failed / returned:** In the dispatched detail, record the reason. After physical receipt, enter a unique return reference and per-item received/sellable quantities. Partial receipts are allowed; only inspected sellable items increase stock. The order becomes Returned after all units are accounted for.
 
 **Delivered / COD:** Record courier collection separately from payouts to the store. Record one remittance per statement reference (net cash received, withheld fee, withheld tax), and check the remaining courier balance. This does not touch the counter drawer. Requires the Laravel order resolutions migration.
+
+**Settings → Delivery Zones & Checkout** manages the local Market Select delivery area list, fees, optional estimates and new-order pause. Add an active zone, turn on **Accept new COD orders**, and save. The pause does not affect existing orders or the counter register. Disabling the last area pauses checkout. The Online Orders screen and packing slip show the area accepted at the time of the order.

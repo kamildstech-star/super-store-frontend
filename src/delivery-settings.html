@@ -1,0 +1,53 @@
+<section class="settings-card online-checkout-settings" aria-labelledby="online-checkout-title">
+  <header class="mg-page-head">
+    <div><span class="eyebrow">ONLINE STORE / CASH ON DELIVERY</span><h2 id="online-checkout-title">Delivery Zones &amp; Checkout</h2></div>
+    <button class="secondary" type="button" :disabled="deliveryBusy || deliverySaving" @click="loadDeliverySettings"><pos-icon name="refresh"></pos-icon> Reload</button>
+  </header>
+  <p v-if="deliveryBusy" role="status">Loading checkout settings…</p>
+  <p v-else-if="deliverySettingsError" class="mg-error" role="alert">{{deliverySettingsError}}</p>
+  <template v-else-if="deliveryConfig">
+    <p v-if="!deliveryConfig.preview_enabled" class="report-caption">This instance is not running the local storefront preview. You can configure areas, but checkout cannot open here.</p>
+    <p v-if="deliveryConflict" class="mg-error" role="alert">Delivery settings changed in another session. Reload the saved settings before trying again.</p>
+    <form class="delivery-pause-form" @submit.prevent="saveDeliveryPause">
+      <div>
+        <label class="settings-switch">
+          <input id="delivery-pause-switch" type="checkbox" role="switch" v-model="deliveryDraft"
+            :disabled="deliverySaving || deliveryConflict || (!deliveryConfig.accepting_orders && (!deliveryConfig.preview_enabled || !deliveryConfig.zones.some(z=>z.active)))"
+            aria-describedby="delivery-pause-note">
+          <span class="settings-switch-track" aria-hidden="true"></span><span>Accept new COD orders</span>
+        </label>
+        <p id="delivery-pause-note" class="report-caption">Currently {{deliveryConfig.accepting_orders?'accepting new orders':'paused'}}. Existing orders, customer sign-in and history stay available when paused.</p>
+      </div>
+      <button type="submit" class="primary" :disabled="deliverySaving || deliveryConflict || deliveryDraft===deliveryConfig.accepting_orders">Save checkout setting</button>
+    </form>
+    <div class="delivery-zone-bar">
+      <div><h3>Delivery areas</h3><p class="report-caption">Only active areas appear in checkout. Use an estimate you can meet.</p></div>
+      <button id="delivery-zone-add" type="button" class="secondary" :disabled="deliverySaving || deliveryConflict" @click="startDeliveryZone()"><pos-icon name="add"></pos-icon> Add delivery area</button>
+    </div>
+    <p v-if="!deliveryConfig.zones.length" class="report-caption">No areas yet. Add an active area before opening checkout.</p>
+    <div v-else class="mg-table-wrap">
+      <table class="mg-table delivery-zone-table">
+        <thead><tr><th>Area</th><th>City</th><th>Fee</th><th>Estimate</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody><tr v-for="zone in deliveryConfig.zones" :key="zone.id">
+          <td>{{zone.area}}</td><td>{{zone.city}}</td><td>{{reportMoney(zone.fee_minor)}}</td><td>{{zone.estimate||'Not set'}}</td>
+          <td><span class="online-status" :data-status="zone.active?'delivered':'cancelled'">{{zone.active?'Active':'Disabled'}}</span></td>
+          <td><button type="button" :id="'delivery-zone-edit-'+zone.id" class="secondary action-icon" :aria-label="'Edit '+zone.area" title="Edit delivery area"
+            :disabled="deliverySaving || deliveryConflict" @click="startDeliveryZone(zone)"><pos-icon name="edit"></pos-icon></button></td>
+        </tr></tbody>
+      </table>
+    </div>
+    <form v-if="deliveryForm" class="delivery-zone-editor" @submit.prevent="saveDeliveryZone">
+      <h3>{{deliveryForm.id?'Edit delivery area':'New delivery area'}}</h3>
+      <fieldset class="settings-fields" :disabled="deliverySaving || deliveryConflict">
+        <label class="mg-field">City<input id="delivery-zone-city" v-model.trim="deliveryForm.city" required maxlength="80"></label>
+        <label class="mg-field">Area<input v-model.trim="deliveryForm.area" required maxlength="100"></label>
+        <label class="mg-field">Fee (PKR)<input type="text" inputmode="decimal" v-model.trim="deliveryForm.fee" required maxlength="8"></label>
+        <label class="mg-field">Estimated delivery (optional)<input v-model.trim="deliveryForm.estimate" maxlength="80" placeholder="e.g. 1 to 2 days"></label>
+        <label class="settings-switch settings-full"><input type="checkbox" role="switch" v-model="deliveryForm.active"><span class="settings-switch-track" aria-hidden="true"></span><span>Active delivery area</span></label>
+      </fieldset>
+      <p class="report-caption">Disabling the last area pauses checkout. Existing orders keep their original details.</p>
+      <div class="mg-actions"><button type="button" class="secondary" :disabled="deliverySaving" @click="stopDeliveryZone">Cancel</button>
+        <button type="submit" class="primary" :disabled="deliverySaving || deliveryConflict">Save delivery area</button></div>
+    </form>
+  </template>
+</section>

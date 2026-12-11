@@ -48,7 +48,7 @@
      <span>{{onlineDate(onlineOrder.created_at)}} PKT</span><strong>COD {{onlineMoney(onlineOrder.total_minor)}}</strong>
     </div>
     <p v-if="onlineOrder.status==='pending'" class="report-caption">Confirm before {{onlineDate(onlineOrder.expires_at)}} PKT.</p>
-    <address class="online-address"><strong>Delivery address</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{onlineOrder.address.address_line}}, {{onlineOrder.address.city}}</address>
+    <address class="online-address"><strong>Delivery address</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{[onlineOrder.address.address_line,onlineOrder.address.area,onlineOrder.address.city].filter(Boolean).join(", ")}}<small v-if="onlineOrder.address.delivery_estimate"> · {{onlineOrder.address.delivery_estimate}}</small></address>
     <table class="receipt-items">
      <thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead>
      <tbody><tr v-for="line in onlineOrder.lines" :key="line.product_id"><td>{{line.name}}</td><td>{{line.quantity}}</td><td>{{onlineMoney(line.line_total_minor)}}</td></tr></tbody>
@@ -154,7 +154,7 @@
   <p>{{storeProfile.name}}</p>
   <h2 id="packing-slip-heading">Packing slip</h2>
   <p class="online-reference">{{onlineOrder.reference}} · {{onlineDate(onlineOrder.created_at)}} PKT</p>
-  <address class="online-address"><strong>Deliver to</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{onlineOrder.address.address_line}}, {{onlineOrder.address.city}}</address>
+  <address class="online-address"><strong>Deliver to</strong><br>{{onlineOrder.address.recipient}} · {{onlineOrder.address.phone}}<br>{{[onlineOrder.address.address_line,onlineOrder.address.area,onlineOrder.address.city].filter(Boolean).join(", ")}}<small v-if="onlineOrder.address.delivery_estimate"> · {{onlineOrder.address.delivery_estimate}}</small></address>
   <table class="receipt-items">
    <thead><tr><th>Product</th><th>Quantity</th></tr></thead>
    <tbody><tr v-for="line in onlineOrder.lines" :key="line.product_id"><td>{{line.name}}</td><td>{{line.quantity}}</td></tr></tbody>

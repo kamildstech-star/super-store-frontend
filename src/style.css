@@ -474,3 +474,12 @@ body{margin:0} [v-cloak]{display:none} button{cursor:pointer;font:inherit;color:
 .online-cod-grid dd{font-size:1.05rem;font-weight:750;margin:2px 0 0}
 .online-return-line{align-items:end}
 .online-return-line small{font-weight:400}
+
+.online-checkout-settings{margin-top:16px;display:grid;gap:12px}
+.online-checkout-settings .mg-page-head{margin:0}
+.delivery-pause-form,.delivery-zone-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.delivery-pause-form{background:#f8f4f8;border-radius:8px;padding:12px}
+.delivery-zone-table{min-width:560px}
+.delivery-zone-table td:first-child{font-weight:750}
+.delivery-zone-editor{border:1px solid var(--border);border-radius:9px;padding:12px;display:grid;gap:8px}
+.delivery-zone-editor h3,.delivery-zone-bar h3{font-weight:750}

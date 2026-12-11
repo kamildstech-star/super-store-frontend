@@ -1,3 +1,4 @@
+import { createDeliverySettingsMixin } from './delivery-settings.mjs';
 import * as Vue from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import nuxtUi from '@nuxt/ui/vue-plugin';
@@ -187,7 +188,7 @@ const cartStorageKey='super-store.pos.register.v1';
 const dialogs = {recover:'Resolve last submission',scan:'Scan barcode',park:'Park order',clear:'Clear order?',new:'New order?',note:'Order note',payment:'Checkout',update:'Save order changes?',discard:'Discard order changes?',help:'Keyboard shortcuts'};
 const PosRegister = Vue.defineComponent({
  render: registerRender,
- mixins:[createKhataMixin(posRequest,posApiBaseUrl),createOnlineOrdersMixin(posRequest)],
+ mixins:[createKhataMixin(posRequest,posApiBaseUrl),createOnlineOrdersMixin(posRequest),createDeliverySettingsMixin(posRequest)],
  setup: usePosNotifications,
  data:()=>({page:'register',manager,pages,profile:false,managementData:emptyManagement(),
    managementBusy:false,managementError:'',managementForm:null,managementDelete:null,productImageFile:null,productImagePreview:'',productImageRemove:false,productImageError:'',optionsState:'idle',optionsRequest:0,listRows:[],listMeta:emptyPage(),listQuery:'',listSize:15,listBusy:false,listError:'',listTimer:null,listRequest:0,actionDialog:'',managementView:null,previewedOrder:null,previewOrderId:null,previewError:'',
@@ -460,7 +461,7 @@ const PosRegister = Vue.defineComponent({
      this.$nextTick(()=>document.querySelector('.orders-page h1')?.focus());
    },
    async goPage(page,stockAlerts=false){
-     if(this.managementBusy||this.onlineWriteBusy||this.pageBlockedByOrder(page)||(page==='khata'&&!this.khataEnabled))return;
+     if(this.managementBusy||this.onlineWriteBusy||this.deliverySaving||this.pageBlockedByOrder(page)||(page==='khata'&&!this.khataEnabled))return;
      if(this.editingOrder&&!this.pendingSubmission){if(page!=='register')this.requestEditExit(page,stockAlerts);return;}
      this.closeActionDialog(true);
      this.page=page;this.menu=false;this.profile=false;this.viewedOrder=null;this.orderDetailRequest++;this.orderDetailBusy=false;
@@ -471,7 +472,7 @@ const PosRegister = Vue.defineComponent({
        await this.refreshInventory(1);return;
      }
      if(page==='register'){await this.loadCatalog({background:this.catalogState==='ready'});return;}
-     if(page==='settings'){await this.loadStoreSettings(true);return;}
+     if(page==='settings'){await Promise.all([this.loadStoreSettings(true),this.loadDeliverySettings()]);return;}
      if(page==='khata')return;
      if(page==='online-orders'){await this.loadOnlineOrders(1);return;}
      if(page==='drawer'){this.closeShift=null;this.viewedShift=null;await this.loadDrawer();return;}
