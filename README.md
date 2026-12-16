@@ -229,3 +229,9 @@ The truck icon opens **Online Orders**, separate from counter Orders. Filter by 
 **Delivered / COD:** Record courier collection separately from payouts to the store. Record one remittance per statement reference (net cash received, withheld fee, withheld tax), and check the remaining courier balance. This does not touch the counter drawer. Requires the Laravel order resolutions migration.
 
 **Settings → Delivery Zones & Checkout** manages the local Market Select delivery area list, fees, optional estimates and new-order pause. Add an active zone, turn on **Accept new COD orders**, and save. The pause does not affect existing orders or the counter register. Disabling the last area pauses checkout. The Online Orders screen and packing slip show the area accepted at the time of the order.
+
+### Closing online COD
+Open Online Orders → COD daily close to see paid-out and outstanding courier
+balances by Pakistan posting date. This is separate from the counter cash drawer.
+For delivered orders, record an already-paid customer refund with its evidence
+reference; the POS does not transfer money or return stock as part of this action.

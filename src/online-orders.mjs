@@ -23,10 +23,11 @@ export function onlineOrderCommand(status, form) {
  if(status==='dispatched'){
    if(form.courier.trim())body.courier=form.courier.trim();
    if(form.tracking_reference.trim())body.tracking_reference=form.tracking_reference.trim();
+   if(form.tracking_verified)body.tracking_verified=true;
  }
  return body;
 }
-const resolutionLabels=Object.freeze({return:'Receive returned items',collection:'Record courier collection',settlement:'Record remittance'});
+const resolutionLabels=Object.freeze({return:'Receive returned items',collection:'Record courier collection',settlement:'Record remittance',refund:'Record customer refund'});
 export const formatOnlineMinor=minor=>money.format(minor/100);
 export function onlineMinor(value, optional=false){
  const s=String(value??'').trim();
@@ -43,6 +44,11 @@ export function onlineResolutionCommand(mode,form){
  if(mode==='collection')return {...body,collected_minor:onlineMinor(form.collected)};
  const reference=form.reference.trim();
  if(!/^[a-z0-9][a-z0-9._/-]{0,63}$/i.test(reference))throw new Error('Enter a receipt or statement reference (letters, numbers, dots, slashes, dashes or underscores).');
+ if(mode==='refund'){
+   const refund_minor=onlineMinor(form.refund);
+   if(!refund_minor||!note||!form.refundPaid)throw new Error('Confirm an actual refund, and enter its amount, payment reference and reason.');
+   return {...body,reference,refund_minor};
+ }
  if(mode==='settlement')return {...body,reference,cash_minor:onlineMinor(form.cash,true),fee_minor:onlineMinor(form.fee,true),tax_minor:onlineMinor(form.tax,true)};
  const lines=[];
  for(const row of form.lines){
@@ -57,9 +63,11 @@ export function onlineResolutionCommand(mode,form){
  if(!lines.length)throw new Error('Enter at least one physically received item.');
  return {...body,reference,lines};
 }
+const closingDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'});
+const pkDay=()=>closingDate.format(new Date());
 export function createOnlineOrdersMixin(request) {
  return {
-  data:()=>({onlineList:null,onlineFilter:{status:'',reference:''},onlineApplied:{status:'',reference:''},onlinePage:1,
+  data:()=>({codCloseOpen:false,codCloseFrom:pkDay(),codCloseTo:pkDay(),codCloseData:null,codCloseError:'',codCloseBusy:false,codCloseSeq:0,onlineList:null,onlineFilter:{status:'',reference:''},onlineApplied:{status:'',reference:''},onlinePage:1,
    onlineListBusy:false,onlineListError:'',onlineOrder:null,onlineDetailBusy:false,onlineDetailError:'',
    onlineReference:null,onlineListSeq:0,onlineDetailSeq:0,onlineAction:null,onlineForm:null,onlineWriteBusy:false,onlineResolutionMode:null,onlineResolutionForm:null}),
   computed:{
@@ -68,7 +76,8 @@ export function createOnlineOrdersMixin(request) {
      if(!d)return [];
      if(this.onlineOrder.status==='failed_delivery'&&d.returns.some(l=>l.due>0))return ['return'];
      if(!d.cod)return [];
-     return d.cod.collected_minor===null?['collection']:d.cod.due_minor>0?['settlement']:[];
+     if(d.cod.collected_minor===null)return ['collection'];
+     return [...(d.cod.due_minor>0?['settlement']:[]),...(d.cod.refund_remaining_minor>0?['refund']:[])];
    },
   },
   watch:{
@@ -82,7 +91,20 @@ export function createOnlineOrdersMixin(request) {
    onlineStatuses:()=>labels,
    onlineVerb:status=>verbs[status],
    onlineNote:status=>notes[status],
+   async loadCodClose(){
+     const seq=++this.codCloseSeq;
+     this.codCloseOpen=true;this.codCloseBusy=true;this.codCloseError='';this.codCloseData=null;
+     try{
+       const params=new URLSearchParams({from:this.codCloseFrom,to:this.codCloseTo});
+       const report=await request(base+'/cod-close?'+params);
+       if(seq===this.codCloseSeq)this.codCloseData=report;
+     }catch(err){
+       if(seq!==this.codCloseSeq||await this.expireSession(err))return;
+       this.codCloseError=err.message;
+     }finally{if(seq===this.codCloseSeq)this.codCloseBusy=false;}
+   },
    resetOnlineOrders(){
+     ++this.codCloseSeq;this.codCloseOpen=false;this.codCloseData=null;this.codCloseBusy=false;this.codCloseError='';
      ++this.onlineListSeq;++this.onlineDetailSeq;
      for(const id of ['online-packing-slip','online-order-detail'])document.getElementById(id)?.close();
      this.onlineList=null;this.onlineOrder=null;this.onlineReference=null;this.onlineAction=null;this.onlineForm=null;this.onlineWriteBusy=false;this.onlineResolutionMode=null;this.onlineResolutionForm=null;
@@ -135,7 +157,7 @@ export function createOnlineOrdersMixin(request) {
    },
    reviewOnlineStatus(status){
      if(!this.onlineOrder?.actions.includes(status)||this.onlineWriteBusy)return;
-     this.onlineAction=status;this.onlineForm={reason:'',courier:'',tracking_reference:''};this.onlineDetailError='';
+     this.onlineAction=status;this.onlineForm={reason:'',courier:'',tracking_reference:'',tracking_verified:false};this.onlineDetailError='';
      this.$nextTick(()=>document.querySelector('#online-order-detail .online-review legend')?.focus());
    },
    async commitOnlineStatus(){
@@ -163,7 +185,7 @@ export function createOnlineOrdersMixin(request) {
      if(!this.onlineResolutionModes.includes(mode)||this.onlineWriteBusy)return;
      const lines=this.onlineOrder.resolution.returns.filter(l=>l.due>0).map(l=>({...l,received:'',restock:''}));
      this.onlineResolutionMode=mode;
-     this.onlineResolutionForm={reference:'',note:'',collected:'',cash:'',fee:'',tax:'',lines};
+     this.onlineResolutionForm={reference:'',note:'',collected:'',cash:'',fee:'',tax:'',refund:'',refundPaid:false,lines};
      this.onlineDetailError='';
      this.$nextTick(()=>document.querySelector('#online-resolution-review legend')?.focus());
    },

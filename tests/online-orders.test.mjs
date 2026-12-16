@@ -32,3 +32,10 @@ test('return forms separate inspected sellable items from physically received it
  assert.throws(()=>onlineResolutionCommand('return',form));
  assert.deepEqual(onlineOrderCommand('failed_delivery',{reason:' Refused '}),{status:'failed_delivery',reason:'Refused'});
 });
+
+test('a delivered customer refund records evidence only after explicit payment confirmation', () => {
+  const form = {note:'Transfer for verified refund',reference:'REF-42',refund:'125.50',refundPaid:false};
+  assert.throws(() => onlineResolutionCommand('refund', form), /Confirm an actual refund/);
+  assert.deepEqual(onlineResolutionCommand('refund', {...form,refundPaid:true}),
+    {note:'Transfer for verified refund',reference:'REF-42',refund_minor:12550});
+});
