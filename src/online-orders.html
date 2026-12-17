@@ -6,7 +6,9 @@
  </header>
  <section v-if="codCloseOpen" class="online-resolution-card" aria-labelledby="cod-close-title" :aria-busy="codCloseBusy">
   <h2 id="cod-close-title">Online COD daily close</h2>
-  <p class="report-caption">Pakistan dates. Entries are grouped by posting date, not bank credit date. Counter cash is excluded.</p>
+  <p class="report-caption">Pakistan dates. Totals include posted entries only, grouped by posting date. Counter cash is excluded.</p>
+  <p class="report-caption">Delivered orders without a collection entry are not in these totals.</p>
+  <button type="button" class="secondary" :disabled="onlineListBusy" @click="showMissingOnlineCollections">Show unrecorded collections (all dates)</button>
   <form class="report-filters" @submit.prevent="loadCodClose">
    <label class="mg-field">From<input v-model="codCloseFrom" type="date" required></label>
    <label class="mg-field">To<input v-model="codCloseTo" type="date" :min="codCloseFrom" required></label>
@@ -26,7 +28,7 @@
  </section>
  <form class="report-filters" @submit.prevent="filterOnlineOrders">
   <label class="mg-field">Status
-   <select v-model="onlineFilter.status"><option value="">All statuses</option><option v-for="(label,key) in onlineStatuses()" :key="key" :value="key">{{label}}</option></select>
+   <select v-model="onlineFilter.status"><option value="">All statuses</option><option value="collection_missing">Delivered · Collection not recorded</option><option v-for="(label,key) in onlineStatuses()" :key="key" :value="key">{{label}}</option></select>
   </label>
   <label class="mg-field">Order reference
    <input v-model.trim="onlineFilter.reference" maxlength="36" pattern="[0-9A-Fa-f\-]+" placeholder="Full reference or beginning" autocomplete="off">
@@ -35,13 +37,13 @@
  </form>
  <p v-if="onlineListBusy" class="report-caption" role="status">Loading online orders…</p>
  <p v-else-if="onlineListError" class="mg-error" role="alert">{{onlineListError}}</p>
- <p v-else-if="onlineList && !onlineList.data.length" class="report-caption">No online orders match. New storefront COD orders will appear here.</p>
+ <p v-else-if="onlineList && !onlineList.data.length" class="report-caption">{{onlineApplied.status==="collection_missing" ? "No delivered orders without a recorded collection match." : "No online orders match. New storefront COD orders will appear here."}}</p>
  <template v-else-if="onlineList">
   <div class="mg-table-wrap online-table"><table class="mg-table">
    <thead><tr><th>Order reference</th><th>Placed (PKT)</th><th>Status</th><th>COD total</th><th>View</th></tr></thead>
    <tbody><tr v-for="row in onlineList.data" :key="row.reference">
     <td class="online-reference">{{row.reference}}</td><td>{{onlineDate(row.created_at)}}</td>
-    <td><span class="online-status" :data-status="row.status">{{onlineLabel(row.status)}}</span></td>
+    <td><span class="online-status" :data-status="row.status">{{onlineLabel(row.status)}}</span> <span v-if="row.collection_missing === true" class="online-status" data-status="pending">Collection not recorded</span></td>
     <td>{{onlineMoney(row.total_minor)}}</td>
     <td><button type="button" class="icon-button" :title="'View '+row.reference" :aria-label="'View online order '+row.reference" @click="openOnlineOrder(row.reference)"><pos-icon name="view"></pos-icon></button></td>
    </tr></tbody>
