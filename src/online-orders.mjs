@@ -111,6 +111,10 @@ export function createOnlineOrdersMixin(request) {
      this.onlineListBusy=false;this.onlineDetailBusy=false;this.onlineListError='';this.onlineDetailError='';
      this.onlinePage=1;this.onlineFilter={status:'',reference:''};this.onlineApplied={...this.onlineFilter};
    },
+   showMissingOnlineCollections(){
+     this.onlineFilter={status:'collection_missing',reference:''};
+     return this.filterOnlineOrders();
+   },
    filterOnlineOrders(){
      this.onlineApplied={...this.onlineFilter};
      return this.loadOnlineOrders(1);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onlineOrderCommand, onlineOrderQuery, onlineMinor, formatOnlineMinor, onlineResolutionCommand } from '../src/online-orders.mjs';
+import { createOnlineOrdersMixin, onlineOrderCommand, onlineOrderQuery, onlineMinor, formatOnlineMinor, onlineResolutionCommand } from '../src/online-orders.mjs';
 
 test('online orders preserve applied filters when requesting another page',()=>{
  const url=new URL(onlineOrderQuery(2,{status:'packed',reference:' abc-123 '}),'http://localhost');
@@ -38,4 +38,15 @@ test('a delivered customer refund records evidence only after explicit payment c
   assert.throws(() => onlineResolutionCommand('refund', form), /Confirm an actual refund/);
   assert.deepEqual(onlineResolutionCommand('refund', {...form,refundPaid:true}),
     {note:'Transfer for verified refund',reference:'REF-42',refund_minor:12550});
+});
+
+
+test('COD close opens the unrecorded collections queue across all dates', () => {
+ const mixin=createOnlineOrdersMixin(async()=>{});
+ const ctx={onlineFilter:{status:'packed',reference:'abcdef'},codCloseFrom:'2026-12-17',codCloseTo:'2026-12-17',
+   loadOnlineOrders(page){return onlineOrderQuery(page,this.onlineApplied);}};
+ ctx.filterOnlineOrders=mixin.methods.filterOnlineOrders.bind(ctx);
+ assert.equal(mixin.methods.showMissingOnlineCollections.call(ctx),'/api/pos/online-orders?page=1&status=collection_missing');
+ assert.equal(onlineOrderQuery(2,ctx.onlineApplied),'/api/pos/online-orders?page=2&status=collection_missing');
+ assert.equal(ctx.codCloseFrom,'2026-12-17');
 });
