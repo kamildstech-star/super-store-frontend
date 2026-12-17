@@ -51,3 +51,26 @@
     </form>
   </template>
 </section>
+<section class="settings-card" aria-labelledby="online-brand-title">
+  <header class="mg-page-head">
+    <div><span class="eyebrow">ONLINE STORE</span><h2 id="online-brand-title">Storefront Branding</h2></div>
+    <button v-if="onlineBrandError" class="secondary" type="button" :disabled="onlineBrandBusy" @click="loadOnlineBrand">Reload branding</button>
+  </header>
+  <p class="report-caption">Shown on the online store only. This does not change POS receipts.</p>
+  <p v-if="onlineBrandError" class="mg-error" role="alert">{{onlineBrandError}}</p>
+  <p v-if="onlineBrandBusy && !onlineBrand" role="status">Loading storefront branding…</p>
+  <form v-if="onlineBrand" class="delivery-zone-editor" @submit.prevent="saveOnlineBrand">
+    <fieldset class="settings-fields" :disabled="onlineBrandBusy || Boolean(onlineBrandError)">
+      <label class="mg-field">Storefront name<input v-model.trim="onlineBrandName" required maxlength="60"></label>
+      <label class="mg-field">Storefront logo
+        <input type="file" :key="onlineBrandInput" accept="image/png,image/jpeg,image/webp" @change="pickOnlineBrandLogo">
+        <small>PNG, JPG or WebP, up to 1 MB and 1600 × 1600 px.</small>
+      </label>
+      <div v-if="onlineBrandImage" class="settings-full">
+        <img :src="onlineBrandImage" alt="Storefront logo preview" width="88" height="56" style="object-fit:contain">
+        <button type="button" class="secondary" @click="removeOnlineBrandLogo">Remove logo</button>
+      </div>
+    </fieldset>
+    <div class="mg-actions"><button type="submit" class="primary" :disabled="!onlineBrandDirty || !onlineBrandName || onlineBrandBusy || Boolean(onlineBrandError)">Save storefront branding</button></div>
+  </form>
+</section>
