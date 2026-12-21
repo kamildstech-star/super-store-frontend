@@ -230,6 +230,10 @@ The truck icon opens **Online Orders**, separate from counter Orders. Filter by 
 
 **Settings → Delivery Zones & Checkout** manages the local Market Select delivery area list, fees, optional estimates and new-order pause. Add an active zone, turn on **Accept new COD orders**, and save. The pause does not affect existing orders or the counter register. Disabling the last area pauses checkout. The Online Orders screen and packing slip show the area accepted at the time of the order.
 
+### Storefront featured product slider
+
+Open **Settings → Featured Product Slider → Add slide**. Enter a product name and display order, choose a PNG, JPEG or WebP photo up to 2 MB and 2400 × 2400 pixels, and leave **Show on storefront** enabled to publish it. Save to show the slide below the storefront hero. Smaller display-order numbers show first. Edit to change a slide, remove it, or switch it off without deleting it. With no active slides, the storefront hides the slider. Slides are promotional and do not change catalog items, prices, or stock. Requires the paired Laravel slider migration and storefront update.
+
 ### Closing online COD
 Open Online Orders → COD daily close to see paid-out and outstanding courier
 balances by Pakistan posting date. This is separate from the counter cash drawer.

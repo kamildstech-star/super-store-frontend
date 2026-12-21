@@ -1,0 +1,66 @@
+<section class="settings-card featured-slider-settings" aria-labelledby="featured-slider-title" :aria-busy="featuredSlideBusy || featuredSlideSaving">
+  <header class="mg-page-head">
+    <div><span class="eyebrow">ONLINE STORE / HOMEPAGE</span><h2 id="featured-slider-title">Featured Product Slider</h2></div>
+    <button id="featured-slides-reload" class="secondary" type="button" :disabled="featuredSlideBusy || featuredSlideSaving" @click="loadFeaturedSlides">
+      <pos-icon name="refresh"></pos-icon> Reload
+    </button>
+  </header>
+  <p class="report-caption">Upload a photo and name for each slide. Active slides appear one at a time below the storefront hero. Smaller display-order numbers show first.</p>
+  <p v-if="featuredSlideBusy" role="status">Loading featured slides…</p>
+  <p v-if="featuredSlideLoadError" class="mg-error" role="alert">{{featuredSlideLoadError}}</p>
+  <template v-if="featuredSlides">
+    <div class="delivery-zone-bar">
+      <h3>Slides ({{featuredSlides.length}} / 12)</h3>
+      <button id="featured-slide-add" class="secondary" type="button" :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded || featuredSlides.length>=12"
+        @click="startFeaturedSlide()"><pos-icon name="add"></pos-icon> Add slide</button>
+    </div>
+    <p v-if="!featuredSlides.length" class="report-caption">No slides yet. Add and enable a slide to show the slider in the storefront.</p>
+    <p v-else-if="!featuredSlides.some(slide=>slide.active)" class="report-caption">All slides are hidden. Enable at least one to show the slider.</p>
+    <ul v-if="featuredSlides.length" class="featured-slide-list">
+      <li v-for="slide in featuredSlides" :key="slide.id" class="featured-slide-row">
+        <img class="featured-slide-thumbnail" :src="featuredImageUrl(slide)" width="72" height="56" alt="" loading="lazy">
+        <div><strong>{{slide.name}}</strong><p class="report-caption">Order {{slide.position}} · {{slide.active?'Active':'Hidden'}}</p></div>
+        <div class="mg-actions">
+          <button type="button" :id="'featured-slide-edit-'+slide.id" class="secondary action-icon" :aria-label="'Edit slide '+slide.name" title="Edit slide"
+            :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded" @click="startFeaturedSlide(slide)"><pos-icon name="edit"></pos-icon></button>
+          <button type="button" :id="'featured-slide-delete-'+slide.id" class="secondary action-icon" :aria-label="'Remove slide '+slide.name" title="Remove slide"
+            :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded" @click="askDeleteFeaturedSlide(slide)"><pos-icon name="trash"></pos-icon></button>
+        </div>
+      </li>
+    </ul>
+    <form v-if="featuredSlideForm" class="delivery-zone-editor" @submit.prevent="saveFeaturedSlide" @keydown.esc.stop="cancelFeaturedSlide">
+      <h3>{{featuredSlideForm.id?'Edit slide':'New slide'}}</h3>
+      <p v-if="featuredSlideError" class="mg-error" role="alert">{{featuredSlideError}}</p>
+      <fieldset class="settings-fields" :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded">
+        <label class="mg-field">Product name<input id="featured-slide-name" v-model.trim="featuredSlideForm.name" required maxlength="100"></label>
+        <label class="mg-field">Display order<input v-model="featuredSlideForm.position" type="number" min="1" max="1000" step="1" required></label>
+        <label class="mg-field settings-full">{{featuredSlideForm.id?'Replace photo (optional)':'Product photo'}}
+          <input id="featured-slide-file" type="file" accept="image/png,image/jpeg,image/webp" :required="!featuredSlideForm.id"
+            aria-describedby="featured-slide-file-help" @change="chooseFeaturedSlideFile">
+          <span id="featured-slide-file-help" class="report-caption">PNG, JPEG or WebP. Up to 2 MB and 2400 × 2400 pixels.</span>
+        </label>
+        <p v-if="featuredSlideImageError" class="mg-error settings-full" role="alert">{{featuredSlideImageError}}</p>
+        <div v-if="featuredSlidePreview || featuredSlideForm.image_key" class="featured-slide-preview settings-full">
+          <img :src="featuredSlidePreview || featuredImageUrl(featuredSlideForm)" alt="Product photo preview">
+          <button v-if="featuredSlidePreview" class="secondary" type="button" @click="clearFeaturedSlideFile">Clear selected photo</button>
+        </div>
+        <label class="settings-switch settings-full"><input type="checkbox" role="switch" v-model="featuredSlideForm.active"><span class="settings-switch-track" aria-hidden="true"></span><span>Show on storefront</span></label>
+      </fieldset>
+      <div class="mg-actions">
+        <button type="button" class="secondary" :disabled="featuredSlideSaving" @click="cancelFeaturedSlide">Cancel</button>
+        <button type="submit" class="primary" :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded || !!featuredSlideImageError">{{featuredSlideSaving?'Saving…':'Save slide'}}</button>
+      </div>
+    </form>
+    <section v-if="featuredSlideDelete" class="delivery-zone-editor" aria-labelledby="remove-featured-slide-title" @keydown.esc.stop="cancelDeleteFeaturedSlide">
+      <h3 id="remove-featured-slide-title">Remove {{featuredSlideDelete.name}}?</h3>
+      <p class="report-caption">This removes the slide and its photo. It does not change the product catalog.</p>
+      <p v-if="featuredSlideError" class="mg-error" role="alert">{{featuredSlideError}}</p>
+      <div class="mg-actions">
+        <button id="featured-slide-keep" type="button" class="secondary" :disabled="featuredSlideSaving" @click="cancelDeleteFeaturedSlide">Keep slide</button>
+        <button type="button" class="primary online-danger" :disabled="featuredSlideBusy || featuredSlideSaving || featuredSlideReloadNeeded"
+          @click="deleteFeaturedSlide">{{featuredSlideSaving?'Removing…':'Remove slide'}}</button>
+      </div>
+    </section>
+    <p v-if="featuredSlideReloadNeeded && !featuredSlideForm && !featuredSlideDelete" class="mg-error" role="alert">Reload the saved slides before making another change.</p>
+  </template>
+</section>
