@@ -799,6 +799,7 @@
             <div><dt>Posted (PKT)</dt><dd>{{receiptDate(purchaseDetail.created_at)}}</dd></div>
             <div><dt>Recorded by</dt><dd>{{purchaseDetail.actor}}</dd></div>
           </dl>
+          <p v-if="purchaseDetail.reversal" class="report-caption" role="status"><strong>Receipt reversed.</strong> {{receiptDate(purchaseDetail.reversal.posted_at)}} (PKT) · {{purchaseDetail.reversal.actor}} · {{purchaseDetail.reversal.reason}}. Original amounts are kept for reference.</p>
           <p v-if="purchaseDetail.note" class="purchase-detail-note">{{purchaseDetail.note}}</p>
           <div class="mg-table-wrap"><table class="mg-table stock-history">
             <thead><tr><th scope="col">Product</th><th scope="col">Received</th><th scope="col">Unit cost</th><th scope="col">Line cost</th></tr></thead>
@@ -865,6 +866,29 @@
               <button v-else type="submit" class="primary" :disabled="managementBusy || Boolean(purchasePending) || !supplierReconciliation.confirmed">Save reconciliation</button>
             </div>
           </form>
+          <form v-if="supplierCorrection" class="supplier-payment-fields" @submit.prevent="saveSupplierCorrection">
+            <h3>{{supplierCorrection.entry?'Reverse supplier payment':'Reverse purchase receipt'}}</h3>
+            <p v-if="supplierCorrection.entry" class="report-caption">Reverse the full original {{reportMoney(supplierCorrection.entry.amount_minor)}}. This reopens the supplier balance and does not change stock or transfer money.</p>
+            <p v-else class="report-caption">Remove the received stock and supplier balance for this whole receipt, keeping the original in history. This is blocked after later stock movement or if stock is reserved. No drawer cash changes.</p>
+            <fieldset class="purchase-fields" :disabled="managementBusy || Boolean(purchasePending)">
+              <label class="mg-field" for="supplier-correction-reason">Reason / evidence reference
+                <input id="supplier-correction-reason" v-model.trim="supplierCorrection.reason" maxlength="160" required>
+              </label>
+              <p v-if="supplierCorrection.entry?.source==='drawer'" class="report-caption">
+                <template v-if="paymentDrawer?.active">This records cash in to current shift {{recordRef(paymentDrawer.active.id)}}. The original shift is not edited.</template>
+                <template v-else-if="paymentDrawerError">Could not check the drawer. <button type="button" class="order-ref-link" @click="loadPaymentDrawer">Retry</button></template>
+                <template v-else>{{paymentDrawer?'Open a shift before recording this reversal.':'Checking cash drawer…'}}</template>
+              </p>
+              <label class="mg-field"><span><input type="checkbox" v-model="supplierCorrection.confirmed" required>
+                {{supplierCorrection.entry?.source==='drawer'?'I verified that the cash is already in the current drawer (returned or never handed over).':supplierCorrection.entry?'I verified the original supplier payment was returned or recorded in error.':'I verified the stock and supplier records and confirm this receipt must be reversed.'}}
+              </span></label>
+            </fieldset>
+            <div class="mg-actions">
+              <button type="button" class="secondary" @click="cancelSupplierCorrection" :disabled="managementBusy || Boolean(purchasePending)">Cancel correction</button>
+              <button v-if="purchasePending?.kind==='correction'" type="button" class="primary" @click="submitPurchase" :disabled="managementBusy">{{supplierRetryLabel}}</button>
+              <button v-else type="submit" class="danger" :disabled="managementBusy || Boolean(purchasePending) || !supplierCorrection.confirmed || !supplierCorrection.reason || (supplierCorrection.entry?.source==='drawer' && !paymentDrawer?.active)">Confirm reversal</button>
+            </div>
+          </form>
           <h3>Payment and reconciliation history</h3>
         <p v-if="paymentHistoryError" class="mg-error" role="alert">{{paymentHistoryError}} <button type="button" class="order-ref-link" @click="loadSupplierPaymentHistory(1)">Retry</button></p>
         <p v-else-if="paymentHistoryBusy" class="report-caption" role="status">Loading payments…</p>
@@ -875,7 +899,7 @@
             <tbody><tr v-for="entry in paymentHistory.data" :key="entry.id">
               <td v-if="actionDialog==='supplier-ledger'"><button type="button" class="order-ref-link" @click="showPurchase(entry.receipt_id)">{{purchaseRef(entry.receipt_id)}}</button></td>
               <td>{{receiptDate(entry.posted_at)}}</td><td>{{reportMoney(entry.amount_minor)}}</td>
-              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
+              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}<small v-if="entry.reversal" class="cash-subline"><strong>Reversed</strong> · {{receiptDate(entry.reversal.posted_at)}} (PKT) · {{entry.reversal.actor}} · {{entry.reversal.reason}}</small><button v-else-if="supplierCorrectionReady && !supplierPayment && !supplierReconciliation && !supplierCorrection && entry.amount_minor>0" type="button" class="order-ref-link cash-subline" :disabled="managementBusy || Boolean(purchasePending)" @click="beginSupplierCorrection(entry)">Reverse payment</button></td>
             </tr></tbody>
           </table></div>
           <pos-table-pagination :meta="paymentHistory.meta" :size="paymentHistorySize" :busy="paymentHistoryBusy" @page="loadSupplierPaymentHistory" @size="changeSupplierPaymentPageSize"></pos-table-pagination>
@@ -883,8 +907,9 @@
       </div>
       <footer class="pos-modal-footer purchase-footer">
         <div v-if="purchaseDetail" class="purchase-footer-total">Total purchase cost <strong>{{reportMoney(purchaseDetail.total_minor)}}</strong></div>
-        <button type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">Close</button>
-        <button v-if="purchaseDetail?.balance_minor>0 && !supplierPayment" type="button" class="primary" @click="toggleSupplierPayment"
+        <button id="purchase-detail-close" type="button" class="secondary" @click="closeActionDialog()" :disabled="managementBusy">Close</button>
+        <button v-if="supplierCorrectionReady && purchaseDetail.paid_minor===0 && !supplierPayment && !supplierReconciliation && !supplierCorrection" type="button" class="secondary" @click="beginSupplierCorrection()" :disabled="managementBusy || Boolean(purchasePending)">Reverse receipt</button>
+        <button v-if="purchaseDetail?.balance_minor>0 && !supplierPayment && !supplierCorrection" type="button" class="primary" @click="toggleSupplierPayment"
           :disabled="managementBusy || Boolean(purchasePending)">Record payment</button>
         <button v-if="purchaseDetail && !purchaseDetail.payment_tracking && !supplierReconciliation" type="button" class="primary"
           @click="toggleSupplierReconciliation" :disabled="purchaseDetailBusy || managementBusy || Boolean(purchasePending)">Reconcile historical balance</button>
@@ -909,7 +934,7 @@
             <tbody><tr v-for="entry in paymentHistory.data" :key="entry.id">
               <td v-if="actionDialog==='supplier-ledger'"><button type="button" class="order-ref-link" @click="showPurchase(entry.receipt_id)">{{purchaseRef(entry.receipt_id)}}</button></td>
               <td>{{receiptDate(entry.posted_at)}}</td><td>{{reportMoney(entry.amount_minor)}}</td>
-              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}</td>
+              <td>{{supplierHistorySource(entry)}}<small v-if="entry.evidence_as_of" class="cash-subline">Verified as of {{entry.evidence_as_of}} (PKT)</small></td><td>{{entry.actor}}</td><td>{{entry.note||'—'}}<small v-if="entry.reversal" class="cash-subline"><strong>Reversed</strong> · {{receiptDate(entry.reversal.posted_at)}} (PKT) · {{entry.reversal.actor}} · {{entry.reversal.reason}}</small></td>
             </tr></tbody>
           </table></div>
           <pos-table-pagination :meta="paymentHistory.meta" :size="paymentHistorySize" :busy="paymentHistoryBusy" @page="loadSupplierPaymentHistory" @size="changeSupplierPaymentPageSize"></pos-table-pagination>
