@@ -13,6 +13,9 @@ import { createKhataMixin } from './khata.mjs';
 import { receiptLanguage, receiptDirection, receiptLabel, receiptPaymentLabel } from './receipt-language.mjs';
 
 const posApiBaseUrl = __POS_API_BASE_URL__;
+const barcodeFormat = /^[A-Z0-9._-]{1,48}$/;
+const normalBarcode = value => value.trim().toUpperCase();
+const barcodeFormatError = 'Use a product barcode (1–48 letters, digits, dots, underscores or hyphens). A QR code containing a link cannot be used as a barcode.';
 const allProducts = {id:'all', name:'All products', icon:'grid', color:'#87657f'};
 const allowedShapes = new Set(['bottle','can','carton','bag','box','apple','banana','tomato','orange']);
 const safeColor = (value, fallback) => typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
@@ -69,7 +72,7 @@ const manager = {
    fields:[
      {key:'name',label:'Name'},
      {key:'internal_code',label:'Internal code (4 digits)',code:true},
-     {key:'barcode',label:'Barcode (optional)',hint:'Scan into this field or type the code. Product details are entered separately.'},
+     {key:'barcode',label:'Barcode (optional)',hint:'Scan a product barcode here or type it. Fill in the product details, then click Create product or Save changes.'},
      {key:'retailPrice',label:'Retail Price (PKR)',hint:'Regular shelf price.',type:'number',min:0,max:999999.99,step:0.01},
      {key:'salePrice',label:'Sale Price (PKR)',hint:'Default price charged at the POS.',type:'number',min:0,max:999999.99,step:0.01},
      {key:'category_id',label:'Category',options:'categories'},
@@ -213,7 +216,7 @@ const PosRegister = Vue.defineComponent({
    stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',online_return:'Online return',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptLanguageOverride:null,receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
-   cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
+   cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',scanError:'',
    orderRequestId:null,orderSaving:false,orderSaveError:'',editingOrder:null,parkedDraft:null,editExitPage:'orders',categories:[allProducts],catalog:[],catalogState:'loading',catalogRequest:0,catalogRefreshing:false,catalogRefreshedAt:0,category:'all',query:'',lines:[],selected:null,mode:'Qty',buffer:'',mobile:'catalog',menu:false,dialogName:'',dialogTitles:dialogs,customer:'',customerId:null,note:'',draftNote:'',keys:['1','2','3','Qty','4','5','6','% Disc','7','8','9','Price','−','0','.','Delete'],modes:['Qty','% Disc','Price']}),
  computed:{
    khataEnabled(){return this.storeProfile.khata_enabled===true;},
@@ -1692,11 +1695,17 @@ const PosRegister = Vue.defineComponent({
    async managementSave(){
      const form=this.managementForm;
      if(!form||this.managementBusy)return;
-     this.managementBusy=true;this.managementError='';
      const resource=this.page;
+     const barcode=resource==='products'?normalBarcode(form.barcode??''):'';
+     if(barcode&&!barcodeFormat.test(barcode)){
+       this.managementError=barcodeFormatError;
+       document.getElementById('management-barcode')?.focus();
+       return;
+     }
+     this.managementBusy=true;this.managementError='';
      const body={name:form.name.trim()};
      if(resource==='products')Object.assign(body,{
-       internal_code:form.internal_code?.trim()||null,barcode:form.barcode?.trim()||null,
+       internal_code:form.internal_code?.trim()||null,barcode:barcode||null,
        retail_price_minor:Math.round(Number(form.retailPrice)*100),
        price_minor:Math.round(Number(form.salePrice)*100),category_id:Number(form.category_id),unit_id:Number(form.unit_id),
        supplier_id:form.supplier_id?Number(form.supplier_id):null,is_active:Boolean(form.is_active),
@@ -1783,25 +1792,25 @@ const PosRegister = Vue.defineComponent({
    warnRegisterStock(message){
      this.notify('warning',message,'Stock check','register-stock');
    },
-   canSetRegisterQuantity(product,qty){
+   canSetRegisterQuantity(product,qty,warn=message=>this.warnRegisterStock(message)){
      if(!product||product.stock===null){
-       this.warnRegisterStock('Stock could not be verified. Refresh the catalog before adding more.');
+       warn('Stock could not be verified. Refresh the catalog before adding more.');
        return false;
      }
      if(Math.round(qty*1000)>Math.round(product.stock*1000)){
-       this.warnRegisterStock('Insufficient stock for '+product.name+'. '+this.quantity(product.stock)+' '+product.unit+' available.');
+       warn('Insufficient stock for '+product.name+'. '+this.quantity(product.stock)+' '+product.unit+' available.');
        return false;
      }
      return true;
    },
-   add(p){
+   add(p,warn=message=>this.warnRegisterStock(message)){
      const line=this.lines.find(l=>l.id===p.id);
-     if(line?.locked){this.warnRegisterStock('Remove the unavailable line before adding this product again.');return false;}
-     if(line?.qty>=9999){this.warnRegisterStock('The quantity limit for this item is 9,999.');return false;}
+     if(line?.locked){warn('Remove the unavailable line before adding this product again.');return false;}
+     if(line?.qty>=9999){warn('The quantity limit for this item is 9,999.');return false;}
      // A small remaining weight can still be sold without adding more than is on hand.
      const firstQty=p.precision>0&&p.stock>0?Math.min(1,p.stock):1;
      const qty=line?Math.min(9999,Math.round((line.qty+1)*1000)/1000):firstQty;
-     if(!this.canSetRegisterQuantity(p,qty))return false;
+     if(!this.canSetRegisterQuantity(p,qty,warn))return false;
 
      if(line)line.qty=qty;
      else this.lines.push(createLine(p,qty));
@@ -1825,20 +1834,31 @@ const PosRegister = Vue.defineComponent({
      this.notify('success',matches[0].name+' added to the order.','Product added','product-'+matches[0].id);this.clearSearch();
    },
    openScanner(){
-     this.scanCode='';
+     this.scanCode='';this.scanError='';
      this.openDialog('scan');
+     this.$nextTick(()=>document.getElementById('barcode-scan-input')?.focus());
    },
    scanBarcode(){
-     const code=this.scanCode.trim().toUpperCase();
-     if(!code)return;
-     const product=this.catalogState==='ready'&&this.catalog.find(p=>p.barcode.toUpperCase()===code);
-     if(!product){
-       this.notify('warning',this.catalogState==='ready'?'Barcode not found. No item was added.':'Close this window and refresh the catalog.','Barcode scan','barcode-not-found');
-     }else if(this.add(product)){
-       this.notify('success',product.name+' · Quantity: '+this.quantity(this.inCart(product.id)), 'Product scanned','product-'+product.id);
+     const code=normalBarcode(this.scanCode);
+     const input=document.getElementById('barcode-scan-input');
+     this.scanError='';
+     if(!code){
+       this.scanError='Scan a product barcode or enter it before adding an item.';
+     }else if(!barcodeFormat.test(code)){
+       this.scanError=barcodeFormatError;
+     }else if(this.catalogState!=='ready'){
+       this.scanError='Close this window and refresh the catalog before scanning.';
+     }else{
+       const product=this.catalog.find(p=>normalBarcode(p.barcode)===code);
+       if(!product){
+         this.scanError='Barcode not found. Check the exact Barcode in Products, make sure the product is available in POS, and refresh the register.';
+       }else if(this.add(product,message=>{this.scanError=message;})){
+         this.scanCode='';
+         this.notify('success',product.name+' · Quantity: '+this.quantity(this.inCart(product.id)), 'Product scanned','product-'+product.id);
+       }
      }
-     this.scanCode='';
-     document.getElementById('barcode-scan-input')?.focus();
+     input?.focus();
+     if(this.scanError)input?.select();
    },
    clearOrder(){this.orderRequestId=null;this.lines=[];this.select(null);this.customer='';this.customerId=null;this.note='';},
    newOrder(){this.menu=false;if(this.lines.length||this.note||this.customer){this.openDialog('new');}else this.startNew();},

@@ -983,7 +983,7 @@
         <textarea v-else-if="field.type==='textarea'" :id="'management-'+field.key" v-model="managementForm[field.key]" :maxlength="field.maxlength" rows="3"></textarea>
         <input :id="'management-'+field.key" v-else v-model="managementForm[field.key]" :data-start-focus="field.key==='name'?'':undefined" :type="field.type||'text'" :min="field.min" :max="field.max" :step="field.step"
          :required="field.code ? Boolean(managementForm.id) : !field.optional && field.key!=='barcode'"
-         :inputmode="field.code?'numeric':undefined" :maxlength="field.code?4:field.key==='barcode'?48:field.maxlength"
+         :inputmode="field.code?'numeric':undefined" :maxlength="field.code?4:field.maxlength"
          @keydown.enter="field.key==='barcode' && $event.preventDefault()"
          :pattern="field.code?'[0-9]{4}':field.keyFormat?'[a-z0-9]+(?:-[a-z0-9]+)*':undefined"
          :placeholder="field.code&&!managementForm.id?'Leave blank to generate':undefined">
@@ -1074,10 +1074,11 @@
     <div class="flex items-center justify-between dialog-heading"><h2 id="register-dialog-title">{{ dialogTitles[dialogName] }}</h2><button class="icon-button" @click="closeDialog" aria-label="Close dialog" :disabled="orderSaving"><pos-icon name="close"></pos-icon></button></div>
     <template v-if="dialogName==='scan'">
       <form class="barcode-scan-form" @submit.prevent="scanBarcode">
-        <p>Scan a label or enter the complete barcode. The scanner should send Enter after each scan.</p>
+        <p>Scan a product barcode or type the complete code. Press Enter or click Add item.</p>
         <label class="mg-field" for="barcode-scan-input">Barcode
-          <input id="barcode-scan-input" v-model="scanCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan or type a barcode" autofocus>
+          <input id="barcode-scan-input" v-model="scanCode" @input="scanError=''" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan or type a barcode" :aria-describedby="scanError?'barcode-scan-error':undefined" autofocus>
         </label>
+        <p v-if="scanError" id="barcode-scan-error" class="mg-error" role="alert">{{scanError}}</p>
         <div class="dialog-buttons"><button type="button" @click="closeDialog">Done</button><button class="primary" type="submit">Add item</button></div>
       </form>
     </template>
