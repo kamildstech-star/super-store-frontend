@@ -1062,7 +1062,7 @@
       <footer class="pos-modal-footer">
         <button type="button" class="secondary" data-start-focus @click="closeActionDialog()">Close</button>
         <button v-if="previewError" type="button" class="secondary" @click="showOrder(previewOrderId,true)"><pos-icon name="refresh"></pos-icon> Retry</button>
-        <button v-if="!pendingSubmission && previewedOrder?.finalized_at && pre['cash','credit'].includes(viewedOrder.payment_method)" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
+        <button v-if="!pendingSubmission && previewedOrder?.finalized_at && ['cash','credit'].includes(previewedOrder.payment_method)" type="button" class="secondary" @click="openReturn(previewedOrder)"><pos-icon name="back"></pos-icon> Returns</button>
         <button v-if="previewedOrder && !pendingSubmission" type="button" class="primary" @click="openSavedOrder(previewedOrder)"><pos-icon name="register"></pos-icon> Open in sale screen</button>
       </footer>
     </template>
