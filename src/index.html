@@ -474,8 +474,9 @@
     </div>
   </div>
   <p v-if="inventoryLow && inventoryStatus==='active' && stockAlerts" class="report-caption" role="status">
-    {{stockAlertSummary}}. Products appear here when stock reaches or falls below their threshold.
+    {{stockAlertSummary}}. Products appear here when available stock reaches or falls below their threshold.
   </p>
+  <p class="report-caption">On hand is physical stock. Reserved stock is held for online orders. Available is what you can sell now. Stock cost value still covers all on-hand stock.</p>
   <section class="mg-list" aria-label="Inventory records" :aria-busy="listBusy">
     <div class="mg-list-tools inventory-tools">
       <input :value="listQuery" @input="listingSearch($event.target.value)" type="search" maxlength="100" aria-label="Search inventory" placeholder="Search product, code or barcode…">
@@ -487,13 +488,19 @@
       </label>
     </div>
     <div class="mg-table-wrap"><table class="mg-table">
-      <thead><tr><th scope="col">Product</th><th scope="col">Code</th><th scope="col">On hand</th><th scope="col">Stock cost value</th><th scope="col">Low-stock threshold</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Product</th><th scope="col">Code</th><th scope="col">On hand</th><th scope="col">Reserved</th><th scope="col">Available</th><th scope="col">Stock cost value</th><th scope="col">Low-stock threshold</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
       <tbody>
         <tr v-for="item in listBusy ? [] : listRows" :key="item.id">
           <td>{{item.name}}</td><td>{{item.internal_code}}</td><td>{{quantity(item.stock_milli/1000)}} {{item.unit.code}}</td>
+          <td>{{item.reserved_milli==null?'—':quantity(item.reserved_milli/1000)+' '+item.unit.code}}</td>
+          <td>{{!item.is_active?'Not sellable':item.available_milli==null?'—':quantity(item.available_milli/1000)+' '+item.unit.code}}</td>
           <td><span v-if="item.stock_milli>0 && item.stock_value_minor==null" class="stock-badge stock-low">Unknown</span><span v-else>{{reportMoney(item.stock_value_minor??0)}}</span></td>
           <td>{{quantity(item.low_stock_milli/1000)}} {{item.unit.code}}</td>
-          <td><span v-if="!item.is_active" class="stock-badge stock-archived">Archived</span><span class="stock-badge" :class="item.stock_milli<=item.low_stock_milli?'stock-low':'stock-good'">{{item.stock_milli===0?'Out of stock':item.stock_milli<=item.low_stock_milli?'Low stock':'In stock'}}</span></td>
+          <td>
+            <span v-if="!item.is_active" class="stock-badge stock-archived">Archived</span>
+            <span v-else-if="item.available_milli==null" class="stock-badge">Availability unknown</span>
+            <span v-else class="stock-badge" :class="item.available_milli<=item.low_stock_milli?'stock-low':'stock-good'">{{item.available_milli===0?(item.reserved_milli>0?'Out of stock (reserved)':'Out of stock'):item.available_milli<=item.low_stock_milli?'Low stock':'In stock'}}</span>
+          </td>
           <td class="mg-row-tools">
             <button v-if="item.is_active || item.stock_milli>0" type="button" class="secondary action-icon" @click="startStock(item)" :aria-label="'Update stock for '+item.name" title="Update stock"><pos-icon name="edit"></pos-icon></button>
             <button v-if="item.is_active" type="button" class="secondary action-icon" @click="startStock(item,'threshold')" :aria-label="'Set low-stock threshold for '+item.name" title="Set low-stock threshold"><pos-icon name="units"></pos-icon></button>
@@ -501,7 +508,7 @@
             <button type="button" class="secondary action-icon" @click="showStockHistory(item)" :aria-label="'Stock history for '+item.name" title="Stock history"><pos-icon name="orders"></pos-icon></button>
           </td>
         </tr>
-        <tr v-if="listBusy || !listRows.length"><td colspan="7">{{listBusy?'Loading inventory…':listError?'Could not load inventory.':'No matching inventory records.'}}</td></tr>
+        <tr v-if="listBusy || !listRows.length"><td colspan="9">{{listBusy?'Loading inventory…':listError?'Could not load inventory.':'No matching inventory records.'}}</td></tr>
       </tbody>
     </table></div>
     <pos-table-pagination v-if="!listError" :meta="listMeta" :size="listSize" :busy="listBusy" @page="loadListing" @size="listingSize"></pos-table-pagination>
@@ -920,7 +927,7 @@
     <form v-else-if="actionDialog==='stock'" class="pos-modal-content" @submit.prevent="saveStock">
       <div class="pos-modal-body">
         <p v-if="stockError" class="mg-error" role="alert">{{stockError}}</p>
-        <p>On hand: <strong>{{quantity(inventoryItem.stock_milli/1000)}} {{inventoryItem.unit.code}}</strong></p>
+        <p>On hand: <strong>{{quantity(inventoryItem.stock_milli/1000)}} {{inventoryItem.unit.code}}</strong><template v-if="inventoryItem.reserved_milli!=null"> · Reserved: <strong>{{quantity(inventoryItem.reserved_milli/1000)}} {{inventoryItem.unit.code}}</strong></template><template v-if="inventoryItem.is_active && inventoryItem.available_milli!=null"> · Available: <strong>{{quantity(inventoryItem.available_milli/1000)}} {{inventoryItem.unit.code}}</strong></template></p>
         <p v-if="stockForm.type!=='valuation' && !inventoryItem.is_active">Archived products can only have stock removed. Reactivate this product to add stock.</p>
         <fieldset :disabled="managementBusy || Boolean(stockPending)" style="border:0; margin:0; padding:0; min-width:0">
         <template v-if="stockForm.type==='valuation'">
@@ -939,7 +946,7 @@
           <label v-if="stockForm.type!=='threshold'" class="mg-field">Movement
             <select v-model="stockForm.type"><option v-for="type in stockFormTypes(inventoryItem)" :key="type" :value="type">{{stockTypes[type]}}</option></select>
           </label>
-          <label class="mg-field">{{stockForm.type==='threshold'?'Low-stock threshold':'Quantity'}} ({{inventoryItem.unit.code}})
+          <label class="mg-field">{{stockForm.type==='threshold'?'Low-stock threshold (available stock)':'Quantity'}} ({{inventoryItem.unit.code}})
             <input type="number" v-model="stockForm.quantity" :min="stockForm.type==='adjustment'?-1000000:stockForm.type==='threshold'?0:10 ** -inventoryItem.unit.quantity_precision" :step="10 ** -inventoryItem.unit.quantity_precision" :max="!inventoryItem.is_active && stockForm.type==='adjustment' ? -(10 ** -inventoryItem.unit.quantity_precision) : 1000000" required data-start-focus>
             <small v-if="stockForm.type==='adjustment'">Use a negative quantity to reduce stock.</small>
           </label>
