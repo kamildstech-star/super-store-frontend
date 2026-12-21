@@ -63,7 +63,8 @@ function art({shape,ink:c,label:l}) {
 }
 
 const format = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
-const createLine = (p,qty=1)=>({...p,qty,discount:0});
+const createLine = (p,qty=1)=>({...p,qty,discount:0,priceBaseline:p.price,priceReason:''});
+const changedPrice = line => Number.isInteger(line?.priceBaseline) && line.price!==line.priceBaseline;
 const manager = {
  products:{title:'Products',single:'Product',columns:['Image','Internal code','Name','Barcode','Retail Price','Sale Price','Preferred supplier','Status','Online store'],
    fields:[
@@ -119,6 +120,7 @@ const reportExportOptions=[
  {id:'sales',label:'Sales CSV'},
  {id:'refunds',label:'Refunds CSV'},
  {id:'drawer-closings',label:'Drawer Closing CSV'},
+  {id:'price-changes',label:'Price changes CSV'},
 ];
 const reportInteger=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
 const emptyPage=()=>({page:1,last_page:1,total:0,from:null,to:null});
@@ -180,7 +182,7 @@ const parseCash=value=>{
  const minor=Number(rupees)*100+Number(paisa.padEnd(2,'0'));
  return Number.isSafeInteger(minor)&&minor<=maxCashMinor?minor:null;
 };
-const snapshotLines=lines=>lines.map(({id,name,unit,precision,qty,price,discount})=>({id,name,unit,precision,qty,price,discount}));
+const snapshotLines=lines=>lines.map(({id,name,unit,precision,qty,price,discount,priceBaseline,priceReason})=>({id,name,unit,precision,qty,price,discount,priceBaseline,priceReason}));
 const receiptTime=new Intl.DateTimeFormat('en-PK',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Karachi'});
 const receiptPrintDay=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Karachi'});
 const receiptPrintClock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Karachi'});
@@ -202,7 +204,7 @@ const PosRegister = Vue.defineComponent({
    openingCash:'',drawerMove:{kind:'in',amount:'',reason:''},closeShift:null,countedCash:'',
    returnOrderId:null,returnOrderMethod:null,returnOrderReference:null,returnOrderBusinessDate:null,returnRows:[],returnHistory:null,returnReason:'',returnError:'',returnQuote:null,returnDrawer:null,returnBusy:false,returnRequest:0,
    purchaseSupplier:'',purchaseUntrackedOnly:false,productSupplier:'',purchaseOptions:[],purchaseOptionsState:'idle',purchaseOptionRequest:0,
-   supplierPayment:null,supplierReconciliation:null,supplierLedgerId:null,supplierLedgerName:'',supplierLedgerSummary:null,paymentHistory:null,
+   supplierPayment:null,supplierReconciliation:null,supplierCorrection:null,supplierLedgerId:null,supplierLedgerName:'',supplierLedgerSummary:null,paymentHistory:null,
    paymentHistorySize:15,paymentHistoryBusy:false,paymentHistoryError:'',paymentHistoryRequest:0,
    purchaseForm:null,purchaseError:'',purchaseDuplicateId:null,purchaseDetail:null,purchaseDetailId:null,purchaseDetailRequest:0,purchaseDetailBusy:false,purchasePending:null,
    customerChoice:null,customerCandidates:[],customerLookupRequest:0,customerLookupTimer:null,customerSearch:'',customerLookupBusy:false,
@@ -210,7 +212,7 @@ const PosRegister = Vue.defineComponent({
    stockAlerts:null,stockAlertsBusy:false,stockAlertsError:false,stockAlertsRequest:0,stockAlertsTimer:null,editExitStockAlerts:false,
    inventoryLow:false,inventoryStatus:'',inventoryItem:null,stockForm:null,stockError:'',stockPending:null,stockRetryNotice:'',
    stockHistory:[],stockHistoryMeta:emptyPage(),stockHistoryBusy:false,stockHistoryRequest:0,
-   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',online_return:'Online return',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
+   stockTypes:{opening:'Opening stock',receipt:'Supplier receipt',receipt_reversal:'Supplier receipt reversal',adjustment:'Stock adjustment',damage:'Damage',online_dispatch:'Online dispatch',online_return:'Online return',sale:'Sale',return:'Return restock',valuation:'Verified cost baseline'},
    checkoutPayment:'cash',creditDueDate:'',paymentMethods:{cash:'Cash',credit:'Udhar / Cash + Udhar',card:'Card',bank_transfer:'Bank transfer'},cashReceived:'',receiptLanguageOverride:null,receiptOrder:null,receiptRecoveryId:null,pendingSubmission:null,
    viewedOrder:null,orderDetailBusy:false,orderDetailRequest:0,
    cartScope:null,cartReady:false,cartStorageError:false,scanCode:'',
@@ -264,8 +266,9 @@ const PosRegister = Vue.defineComponent({
          preferred?'Preferred supplier':p.supplier_id?'Different preferred supplier':'No preferred supplier'].filter(Boolean).join(' · '),preferred};
      }).sort((a,b)=>Number(b.preferred)-Number(a.preferred));
    },
+   supplierCorrectionReady(){return Boolean(this.purchaseDetail?.payment_tracking && !this.purchaseDetail.reversed_at && Object.hasOwn(this.purchaseDetail,'reversal'));},
    supplierRetryLabel(){
-     return ({payment:'Retry original payment',reconciliation:'Retry original reconciliation'})[this.purchasePending?.kind]??'Retry original receipt';
+     return ({payment:'Retry original payment',reconciliation:'Retry original reconciliation',correction:'Retry original correction'})[this.purchasePending?.kind]??'Retry original receipt';
    },
    verifiedHistoricalPaid(){return this.supplierReconciliation?parseCash(this.supplierReconciliation.amount):null;},
    supplierPaymentLimit(){return this.actionDialog==='purchase-form'?this.purchaseTotal:BigInt(this.purchaseDetail?.balance_minor??0);},
@@ -1060,7 +1063,7 @@ const PosRegister = Vue.defineComponent({
    },
    addPurchaseLine(){if(this.purchaseForm.lines.length<50)this.purchaseForm.lines.push(purchaseLine());},
    async showPurchase(id){
-     this.purchaseDetailId=id;this.purchaseDetail=null;this.purchaseError='';this.supplierPayment=null;this.supplierReconciliation=null;this.paymentHistory=null;
+     this.purchaseDetailId=id;this.purchaseDetail=null;this.purchaseError='';this.supplierPayment=null;this.supplierReconciliation=null;this.supplierCorrection=null;this.paymentHistory=null;
      this.openActionDialog('purchase-detail');
      return Promise.all([this.loadPurchaseDetail(id),this.loadSupplierPaymentHistory(1)]);
    },
@@ -1083,9 +1086,35 @@ const PosRegister = Vue.defineComponent({
      }finally{if(request===this.paymentHistoryRequest)this.paymentHistoryBusy=false;}
    },
    changeSupplierPaymentPageSize(size){this.paymentHistorySize=Number(size);return this.loadSupplierPaymentHistory(1);},
-   paymentStatusLabel(status){return ({unpaid:'Unpaid',partial:'Partial',paid:'Paid',untracked:'Not tracked'})[status]??'Not tracked';},
+   paymentStatusLabel(status){return ({unpaid:'Unpaid',partial:'Partial',paid:'Paid',untracked:'Not tracked',reversed:'Reversed'})[status]??'Not tracked';},
    toggleSupplierPayment(){
      this.supplierPayment=this.supplierPayment?null:supplierPaymentForm();this.purchaseError='';
+   },
+   beginSupplierCorrection(entry=null){
+     if(!this.supplierCorrectionReady||this.purchasePending||this.managementBusy||this.supplierPayment||this.supplierReconciliation)return;
+     if(entry?(entry.reversal||Number(entry.amount_minor)<=0):Number(this.purchaseDetail.paid_minor)!==0)return;
+     this.purchaseError='';
+     this.supplierCorrection={entry,reason:'',confirmed:false};
+     if(entry?.source==='drawer')void this.loadPaymentDrawer();
+     this.$nextTick(()=>document.getElementById('supplier-correction-reason')?.focus());
+   },
+   cancelSupplierCorrection(){
+     if(this.purchasePending||this.managementBusy)return;
+     this.supplierCorrection=null;this.purchaseError='';
+     this.$nextTick(()=>document.getElementById('purchase-detail-close')?.focus());
+   },
+   async saveSupplierCorrection(){
+     const form=this.supplierCorrection;
+     if(!form||!this.supplierCorrectionReady||this.purchasePending||this.managementBusy||!form.confirmed||!form.reason.trim())return;
+     const drawer=form.entry?.source==='drawer';
+     const session=this.paymentDrawer?.active?.id;
+     if(drawer&&!session){this.purchaseError='An open cash shift is required to reverse a drawer payment.';return;}
+     try{
+       this.persistPurchaseAttempt({kind:'correction',receiptId:this.purchaseDetail.id,paymentId:form.entry?.id??null,body:{
+         request_id:crypto.randomUUID(),reason:form.reason.trim(),confirmed:true,...(drawer?{cash_session_id:session}:{}),
+       }});
+     }catch(err){this.purchaseError=err.message;return;}
+     await this.submitPurchase();
    },
    supplierHistorySource(entry){
      if(entry.source==='historical')return 'Historical balance only';
@@ -1174,22 +1203,24 @@ const PosRegister = Vue.defineComponent({
      const pending=this.purchasePending,key=this.purchaseKey();
      const isPayment=pending.kind==='payment';
      const isReconciliation=pending.kind==='reconciliation';
-     const changesReceipt=isPayment||isReconciliation;
-     const path=changesReceipt?'/api/pos/purchases/'+pending.receiptId+(isReconciliation?'/reconcile':'/payments'):'/api/pos/purchases';
+     const isCorrection=pending.kind==='correction';
+     const changesReceipt=isPayment||isReconciliation||isCorrection;
+     const suffix=isCorrection?(pending.paymentId?'/payments/'+pending.paymentId+'/reverse':'/reverse'):(isReconciliation?'/reconcile':'/payments');
+     const path=changesReceipt?'/api/pos/purchases/'+pending.receiptId+suffix:'/api/pos/purchases';
      this.managementBusy=true;this.purchaseError='';this.purchaseDuplicateId=null;
      try{
        const result=await posRequest(path,{method:'POST',body:changesReceipt?pending.body:pending,csrf:this.csrf});
        if(!result?.id||(changesReceipt?result.receipt_id!==pending.receiptId:!Array.isArray(result.lines))||
-          (isReconciliation&&result.source!=='historical'))
+          (isReconciliation&&result.source!=='historical')||(isCorrection&&result.payment_id!==pending.paymentId))
          throw new Error('The server did not confirm the expected supplier entry.');
        this.purchasePending=null;
        try{sessionStorage.removeItem(key);}catch{}
        const receiptId=changesReceipt?result.receipt_id:result.id;
        if(this.actionDialog==='purchase-form')this.closeActionDialog(true);
-       this.supplierPayment=null;this.supplierReconciliation=null;
-       this.notify('success',this.purchaseRef(receiptId)+(isReconciliation?' historical balance reconciled.':isPayment?' payment recorded.':' posted. Stock updated.'),
-         isReconciliation?'Supplier balance reconciled':isPayment?'Supplier payment recorded':'Purchase received');
-       if(!changesReceipt)void this.loadStockAlerts(true);
+       this.supplierPayment=null;this.supplierReconciliation=null;this.supplierCorrection=null;
+       this.notify('success',this.purchaseRef(receiptId)+(isCorrection?' correction posted.':isReconciliation?' historical balance reconciled.':isPayment?' payment recorded.':' posted. Stock updated.'),
+         isCorrection?'Supplier correction posted':isReconciliation?'Supplier balance reconciled':isPayment?'Supplier payment recorded':'Purchase received');
+       if(!changesReceipt||(isCorrection&&!pending.paymentId))void this.loadStockAlerts(true);
        if(['purchases','suppliers'].includes(this.page)){
          await this.loadListing(1);
          await this.showPurchase(receiptId);
@@ -1202,7 +1233,7 @@ const PosRegister = Vue.defineComponent({
        if(err.apiError&&[403,404,409,422].includes(err.status)){
          this.purchasePending=null;
          try{sessionStorage.removeItem(key);}catch{}
-         if((isPayment?pending.body:pending.payment)?.source==='drawer')void this.loadPaymentDrawer();
+         if((isPayment?pending.body:pending.payment)?.source==='drawer'||(isCorrection&&pending.body.cash_session_id))void this.loadPaymentDrawer();
          if(this.actionDialog==='purchase-form'||this.actionDialog==='purchase-detail'){
            this.purchaseError=err.message;
            if(!changesReceipt)this.purchaseDuplicateId=err.duplicatePurchaseId??null;
@@ -1211,7 +1242,7 @@ const PosRegister = Vue.defineComponent({
            if(!changesReceipt&&err.duplicatePurchaseId)await this.showPurchase(err.duplicatePurchaseId);
          }
        }else{
-         const message='Posting not confirmed. Retry this exact '+(isReconciliation?'reconciliation':isPayment?'payment':'receipt')+' before entering it again.';
+         const message='Posting not confirmed. Retry this exact '+(isCorrection?'correction':isReconciliation?'reconciliation':isPayment?'payment':'receipt')+' before entering it again.';
          if(this.actionDialog==='purchase-form'||this.actionDialog==='purchase-detail')this.purchaseError=message+' '+err.message;
          else this.notify('warning',message,'Supplier entry not confirmed');
        }
@@ -1330,7 +1361,7 @@ const PosRegister = Vue.defineComponent({
        clearTimeout(this.customerLookupTimer);this.customerLookupRequest++;
        this.customerCandidates=[];this.customerChoice=null;this.customerCreateForm=null;this.customerCreateError='';
      }
-     this.paymentHistoryRequest++;this.paymentHistoryBusy=false;this.paymentHistory=null;this.supplierLedgerSummary=null;this.supplierPayment=null;this.supplierReconciliation=null;
+     this.paymentHistoryRequest++;this.paymentHistoryBusy=false;this.paymentHistory=null;this.supplierLedgerSummary=null;this.supplierPayment=null;this.supplierReconciliation=null;this.supplierCorrection=null;
      this.purchaseDetailRequest++;this.purchaseDetailBusy=false;this.purchaseDetail=null;this.purchaseForm=null;this.purchaseError='';
      this.resetProductImage();
      this.actionDialog='';this.managementForm=null;this.managementDelete=null;
@@ -1381,7 +1412,9 @@ const PosRegister = Vue.defineComponent({
      this.customer=order.customer??'';this.customerId=order.customer_id??null;this.note=order.note??'';
      this.lines=order.lines.map(line=>{
        const current=this.catalog.find(product=>product.id===line.sku);
+       const reason=line.price_audit?.reason??'';
        return {id:line.sku,name:line.name,unit:line.unit,price:line.price_minor,
+         priceBaseline:reason?line.price_audit.catalog_price_minor:line.price_minor,priceReason:reason,
          qty:line.qty,discount:line.discount,precision:current?.precision??3,locked:!current};
      });
      this.select(this.lines[0]?.id??null);
@@ -1399,8 +1432,23 @@ const PosRegister = Vue.defineComponent({
      if(page==='logout')return this.logout();
      return this.goPage(page,this.editExitStockAlerts);
    },
+   changedPrice,
+   requirePriceReasons(){
+     const missing=this.lines.find(line=>changedPrice(line)&&!line.priceReason?.trim());
+     if(!missing)return true;
+     this.select(missing.id);
+     this.mobile='order';
+     this.notify('warning','Enter a reason for the price change on '+missing.name+'.','Price change');
+     const focus=()=>this.$nextTick(()=>document.getElementById('price-override-reason')?.focus());
+     const dialog=document.getElementById('dialog');
+     if(dialog?.open){
+       dialog.addEventListener('close',focus,{once:true});
+       this.closeDialog();
+     }else focus();
+     return false;
+   },
    saveOrder(finalize=false){
-     if(this.pendingSubmission||this.orderSaving||!this.lines.length||(finalize&&!this.canFinalize))return;
+     if(this.pendingSubmission||this.orderSaving||!this.lines.length||(finalize&&!this.canFinalize)||!this.requirePriceReasons())return;
      const edit=this.editingOrder;
      const body={
        ...(edit?{revision:edit.revision,[finalize?'checkout_id':'update_id']:crypto.randomUUID()}:{request_id:this.orderRequestId??=crypto.randomUUID()}),
@@ -1408,7 +1456,9 @@ const PosRegister = Vue.defineComponent({
          cash_session_id:this.checkoutPayment==='udhar'?null:(this.paymentDrawer.active?.id??null),
          ...(this.creditCheckout&&this.creditDueDate?{credit_due_date:this.creditDueDate}:{})}:{}),
        customer:this.customer||null,customer_id:this.customerId,note:this.note||null,
-       lines:this.lines.map(l=>({sku:l.id,qty:l.qty,price_minor:l.price,discount:l.discount})),
+       lines:this.lines.map(l=>({sku:l.id,qty:l.qty,price_minor:l.price,discount:l.discount,
+         ...(changedPrice(l)?{price_override_reason:l.priceReason.trim()}:{}),
+       })),
      };
 
      this.pendingSubmission={
@@ -1874,9 +1924,16 @@ const PosRegister = Vue.defineComponent({
        }
      }
      else if(this.mode==='% Disc'){l.discount=Math.min(100,n);}
-     else {l.price=Math.round(Math.min(999999,n)*100);}
+     else {
+       const price=Math.round(Math.min(999999,n)*100);
+       if(price!==l.price){
+         if(!Number.isInteger(l.priceBaseline))l.priceBaseline=l.price;
+         l.price=price;
+         l.priceReason='';
+       }
+     }
    },
-   openDialog(name){this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';this.resetCheckoutCustomerLookup();void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
+   openDialog(name){if(['park','payment','update'].includes(name)&&!this.requirePriceReasons())return;this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';this.resetCheckoutCustomerLookup();void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
    resetCheckoutCustomerLookup(){
      this.customerLookupRequest++;
      clearTimeout(this.customerLookupTimer);
