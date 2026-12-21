@@ -63,7 +63,8 @@ function art({shape,ink:c,label:l}) {
 }
 
 const format = new Intl.NumberFormat('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
-const createLine = (p,qty=1)=>({...p,qty,discount:0});
+const createLine = (p,qty=1)=>({...p,qty,discount:0,priceBaseline:p.price,priceReason:''});
+const changedPrice = line => Number.isInteger(line?.priceBaseline) && line.price!==line.priceBaseline;
 const manager = {
  products:{title:'Products',single:'Product',columns:['Image','Internal code','Name','Barcode','Retail Price','Sale Price','Preferred supplier','Status','Online store'],
    fields:[
@@ -119,6 +120,7 @@ const reportExportOptions=[
  {id:'sales',label:'Sales CSV'},
  {id:'refunds',label:'Refunds CSV'},
  {id:'drawer-closings',label:'Drawer Closing CSV'},
+  {id:'price-changes',label:'Price changes CSV'},
 ];
 const reportInteger=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
 const emptyPage=()=>({page:1,last_page:1,total:0,from:null,to:null});
@@ -180,7 +182,7 @@ const parseCash=value=>{
  const minor=Number(rupees)*100+Number(paisa.padEnd(2,'0'));
  return Number.isSafeInteger(minor)&&minor<=maxCashMinor?minor:null;
 };
-const snapshotLines=lines=>lines.map(({id,name,unit,precision,qty,price,discount})=>({id,name,unit,precision,qty,price,discount}));
+const snapshotLines=lines=>lines.map(({id,name,unit,precision,qty,price,discount,priceBaseline,priceReason})=>({id,name,unit,precision,qty,price,discount,priceBaseline,priceReason}));
 const receiptTime=new Intl.DateTimeFormat('en-PK',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Karachi'});
 const receiptPrintDay=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Karachi'});
 const receiptPrintClock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Karachi'});
@@ -1381,7 +1383,9 @@ const PosRegister = Vue.defineComponent({
      this.customer=order.customer??'';this.customerId=order.customer_id??null;this.note=order.note??'';
      this.lines=order.lines.map(line=>{
        const current=this.catalog.find(product=>product.id===line.sku);
+       const reason=line.price_audit?.reason??'';
        return {id:line.sku,name:line.name,unit:line.unit,price:line.price_minor,
+         priceBaseline:reason?line.price_audit.catalog_price_minor:line.price_minor,priceReason:reason,
          qty:line.qty,discount:line.discount,precision:current?.precision??3,locked:!current};
      });
      this.select(this.lines[0]?.id??null);
@@ -1399,8 +1403,23 @@ const PosRegister = Vue.defineComponent({
      if(page==='logout')return this.logout();
      return this.goPage(page,this.editExitStockAlerts);
    },
+   changedPrice,
+   requirePriceReasons(){
+     const missing=this.lines.find(line=>changedPrice(line)&&!line.priceReason?.trim());
+     if(!missing)return true;
+     this.select(missing.id);
+     this.mobile='order';
+     this.notify('warning','Enter a reason for the price change on '+missing.name+'.','Price change');
+     const focus=()=>this.$nextTick(()=>document.getElementById('price-override-reason')?.focus());
+     const dialog=document.getElementById('dialog');
+     if(dialog?.open){
+       dialog.addEventListener('close',focus,{once:true});
+       this.closeDialog();
+     }else focus();
+     return false;
+   },
    saveOrder(finalize=false){
-     if(this.pendingSubmission||this.orderSaving||!this.lines.length||(finalize&&!this.canFinalize))return;
+     if(this.pendingSubmission||this.orderSaving||!this.lines.length||(finalize&&!this.canFinalize)||!this.requirePriceReasons())return;
      const edit=this.editingOrder;
      const body={
        ...(edit?{revision:edit.revision,[finalize?'checkout_id':'update_id']:crypto.randomUUID()}:{request_id:this.orderRequestId??=crypto.randomUUID()}),
@@ -1408,7 +1427,9 @@ const PosRegister = Vue.defineComponent({
          cash_session_id:this.checkoutPayment==='udhar'?null:(this.paymentDrawer.active?.id??null),
          ...(this.creditCheckout&&this.creditDueDate?{credit_due_date:this.creditDueDate}:{})}:{}),
        customer:this.customer||null,customer_id:this.customerId,note:this.note||null,
-       lines:this.lines.map(l=>({sku:l.id,qty:l.qty,price_minor:l.price,discount:l.discount})),
+       lines:this.lines.map(l=>({sku:l.id,qty:l.qty,price_minor:l.price,discount:l.discount,
+         ...(changedPrice(l)?{price_override_reason:l.priceReason.trim()}:{}),
+       })),
      };
 
      this.pendingSubmission={
@@ -1874,9 +1895,16 @@ const PosRegister = Vue.defineComponent({
        }
      }
      else if(this.mode==='% Disc'){l.discount=Math.min(100,n);}
-     else {l.price=Math.round(Math.min(999999,n)*100);}
+     else {
+       const price=Math.round(Math.min(999999,n)*100);
+       if(price!==l.price){
+         if(!Number.isInteger(l.priceBaseline))l.priceBaseline=l.price;
+         l.price=price;
+         l.priceReason='';
+       }
+     }
    },
-   openDialog(name){this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';this.resetCheckoutCustomerLookup();void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
+   openDialog(name){if(['park','payment','update'].includes(name)&&!this.requirePriceReasons())return;this.orderSaveError=name==='recover'?(this.pendingSubmission?.failure??''):'';if(['payment','update'].includes(name)){this.cashReceived='';this.checkoutPayment='cash';this.creditDueDate='';this.resetCheckoutCustomerLookup();void this.loadPaymentDrawer();}this.menu=false;this.dialogName=name;this.draftNote=this.note;this.$nextTick(()=>{const d=document.getElementById('dialog');if(d&&!d.open)d.showModal();});},
    resetCheckoutCustomerLookup(){
      this.customerLookupRequest++;
      clearTimeout(this.customerLookupTimer);

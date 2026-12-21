@@ -595,6 +595,11 @@
           <pos-icon v-if="key==='Delete' || key==='−'" :name="key==='Delete'?'backspace':'remove'"></pos-icon><template v-else>{{key}}</template>
         </button>
       </div>
+      <label v-if="changedPrice(activeLine)" class="mg-field" for="price-override-reason">
+        Reason for price change (required)
+        <input id="price-override-reason" type="text" v-model="activeLine.priceReason" data-key-target maxlength="160" aria-required="true" placeholder="e.g. Corrected shelf price">
+        <small>{{ money(activeLine.priceBaseline) }} → {{ money(activeLine.price) }} per {{ activeLine.unit }}</small>
+      </label>
       <div v-if="editingOrder" class="order-edit-actions" data-register-keys="checkout">
         <button type="button" data-key-target class="secondary" @click="requestEditExit()">Cancel edit</button>
         <button type="button" data-key-target class="pay-button" :disabled="!lines.length" @click="openDialog('update')">Save changes</button>
